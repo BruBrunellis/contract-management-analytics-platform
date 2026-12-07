@@ -10,7 +10,8 @@ permissions:
   contents: read
 
 jobs:
-  test:
+  python_tests:
+    name: test (${{ matrix.os }}, ${{ matrix.python-version }})
     strategy:
       fail-fast: false
       matrix:
@@ -71,3 +72,21 @@ jobs:
           } finally {
             Pop-Location
           }
+
+  # Keep the required check names on main stable as the Python matrix changes.
+  test:
+    name: test (${{ matrix.os }})
+    needs: python_tests
+    if: ${{ always() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require the full Python matrix to pass
+        env:
+          PYTHON_MATRIX_RESULT: ${{ needs.python_tests.result }}
+        run: |
+          printf 'Python matrix result: %s\n' "$PYTHON_MATRIX_RESULT"
+          test "$PYTHON_MATRIX_RESULT" = success
