@@ -15,11 +15,14 @@ Plataforma de dados fictícios para análise de contratos, fornecedores, riscos,
 1.data/
   1.raw/       # Arquivos CSV versionados gerados pelos scripts
   2.staging/   # Arquivos Parquet padronizados e exceções de qualidade
-  3.curated/   # Camada analítica futura
+  3.curated/   # Modelo dimensional, reconciliações e exceções por execução
+  4.analytics/ # Bancos DuckDB por execução
 2.src/
   1.generator/ # Geradores das fontes primárias
   2.etl/       # Transformações da camada staging
   3.curated/   # Publicações do modelo dimensional
+  4.analytics/ # Build do DuckDB, views e consultas SQL
+3.dashboard/   # Relatório e modelo Power BI versionados
 tests/         # Testes automatizados
 docs/          # Project Charter e documentação complementar
 ```
@@ -51,82 +54,77 @@ Todos os dados são fictícios. Os arquivos CSV e Parquet gerados são ignorados
 
 ## Execução local
 
-Use Python 3.12 ou superior. A partir da raiz do projeto:
+Use Python 3.12 ou superior disponível como `python`. Execute os blocos a
+seguir no PowerShell, a partir da raiz do projeto.
 
 ```powershell
-py -3.12 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements-dev.txt
-
-python .\2.src\1.generator\company_generator.py
-python .\2.src\1.generator\risk_generator.py
-python .\2.src\1.generator\contract_generator.py
-python .\2.src\1.generator\spending_generator.py
-python .\2.src\2.etl\stg_empresas.py
-python .\2.src\2.etl\stg_contratos.py
-python .\2.src\2.etl\stg_aditamentos.py
-python .\2.src\2.etl\stg_pagamentos.py
-python .\2.src\2.etl\stg_homologacoes_risco.py
-python .\2.src\3.curated\dim_fornecedores.py
-python .\2.src\3.curated\dim_calendario_categoria.py
-python .\2.src\3.curated\dim_contratos_gastos.py
-python .\2.src\3.curated\facts_risco_renovacao.py
+python -m venv .venv
+$python = '.\.venv\Scripts\python.exe'
+& $python -m pip install -r requirements.txt
 ```
 
-Os geradores selecionam automaticamente a fonte versionada mais recente e preservam data e horário no nome dos arquivos. Execute-os na ordem acima para manter a coerência entre empresas, riscos, contratos, aditamentos e pagamentos.
+### Criar um cenário
 
-### Execução orquestrada
-
-O fluxo recomendado separa a geração RAW da execução ETL. Primeiro, crie o snapshot
-inicial do cenário:
+O exemplo usa 20 matrizes e uma seed fixa. Cada execução desse bloco escolhe
+um novo ID de cenário e preserva as simulações anteriores. O comando imprime
+o caminho do manifesto do snapshot inicial, guardado em `$manifestoRaw`.
 
 ```powershell
-python .\2.src\generate_raw.py `
-  --scenario-id cenario_001 `
-  --qtd-empresas 500 `
+$cenario = "quickstart-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
+$manifestoRaw = & $python .\2.src\generate_raw.py `
+  --scenario-id $cenario `
+  --qtd-empresas 20 `
   --seed 42 `
-  --data-referencia 2026-07-31
+  --data-referencia 2026-07-30 |
+  ForEach-Object { if ($_ -match '^Manifesto RAW: (.+)$') { $Matches[1] } }
+if ($LASTEXITCODE -ne 0 -or -not $manifestoRaw) { throw 'Falha ao gerar o snapshot RAW.' }
 ```
 
-Em seguida, processe somente as fontes declaradas no manifesto criado:
+### Processar o snapshot e construir o DuckDB
+
+O ETL usa o manifesto RAW selecionado. Após o quality gate, passe o manifesto
+da execução ao build analítico. O comando final imprime o caminho do banco.
 
 ```powershell
-python .\2.src\run_etl.py `
-  --raw-manifest .\1.data\1.raw\cenario_001\<snapshot_id>\raw_manifest.json
+$manifestoEtl = & $python .\2.src\run_etl.py --raw-manifest $manifestoRaw |
+  ForEach-Object { if ($_ -match '^Manifesto ETL: (.+)$') { $Matches[1] } }
+if ($LASTEXITCODE -ne 0 -or -not $manifestoEtl) { throw 'Falha ao processar o snapshot.' }
+
+& $python .\2.src\4.analytics\build_analytics.py --etl-manifest $manifestoEtl
+if ($LASTEXITCODE -ne 0) { throw 'Falha ao construir a publicação DuckDB.' }
 ```
 
-Para evoluir esse cenário para uma nova data sem alterar o snapshot anterior:
+Por padrão, o DuckDB fica em `1.data/4.analytics/<pipeline_run_id>/`.
+Para reprocessar a mesma entrada, execute esse bloco com o mesmo manifesto
+RAW e um novo ID de execução. A CLI gera esse ID por padrão e aceita
+`--pipeline-run-id` para especificá-lo. As views e consultas disponíveis
+estão descritas nos [contratos analíticos](docs/analytics_contracts.md).
+
+### Atualizar o cenário
+
+A atualização grava um filho completo em data posterior. Guarde o caminho
+do pai e atribua o manifesto do filho à variável usada no ETL.
 
 ```powershell
-python .\2.src\update_raw.py `
-  --from-manifest .\1.data\1.raw\cenario_001\<snapshot_id>\raw_manifest.json `
+$manifestoPai = $manifestoRaw
+$manifestoFilho = & $python .\2.src\update_raw.py `
+  --from-manifest $manifestoPai `
   --data-referencia 2026-09-30 `
   --seed 99 `
   --probabilidade-novos-fornecedores 0.10 `
-  --probabilidade-novos-contratos 0.50 `
-  --probabilidade-novos-pagamentos 0.75
+  --probabilidade-novos-contratos 1.0 `
+  --probabilidade-novos-pagamentos 1.0 `
+  --probabilidade-reavaliacao-risco 1.0 |
+  ForEach-Object { if ($_ -match '^Manifesto RAW: (.+)$') { $Matches[1] } }
+if ($LASTEXITCODE -ne 0 -or -not $manifestoFilho) { throw 'Falha ao atualizar o snapshot.' }
+$manifestoRaw = $manifestoFilho
 ```
 
-Execute `run_etl.py` novamente com o manifesto retornado pela atualização. Cada
-processamento é gravado em diretórios próprios de staging e curated, e produz um
-`etl_manifest.json` com o `source_snapshot_id` e o `pipeline_run_id`. O
-`run_pipeline.py` continua disponível como atalho para gerar um cenário inicial e
-processá-lo em uma única execução. Consulte [snapshots RAW](docs/raw_snapshots.md).
-
-### Camada analítica DuckDB
-
-Para publicar as views SQL sobre uma execução curated aprovada, informe o manifesto
-ETL correspondente:
-
-```powershell
-python .\2.src\4.analytics\build_analytics.py `
-  --etl-manifest .\1.data\3.curated\<pipeline_run_id>\etl_manifest.json
-```
-
-O comando cria um banco local DuckDB por `pipeline_run_id`, com views de
-fornecedores, contratos, pagamentos, risco, renovações, qualidade e finanças
-anuais. Consulte os [contratos analíticos](docs/analytics_contracts.md) e o
-[dicionário de métricas](docs/metric_dictionary.md).
+Para publicar o filho, repita o [bloco de ETL e DuckDB](#processar-o-snapshot-e-construir-o-duckdb).
+O `run_pipeline.py` é um atalho da geração inicial até curated. A publicação
+DuckDB usa o manifesto ETL emitido. Consulte o
+[contrato de atualização de cenários](docs/raw_snapshots.md) para conhecer as
+transições e a unidade de cada parâmetro.
 
 ### Dashboard executivo
 
@@ -139,9 +137,12 @@ o projeto PBIP.
 
 ## Qualidade e CI
 
+Instale as dependências de desenvolvimento no ambiente do quickstart.
+
 ```powershell
-ruff check .
-pytest
+& $python -m pip install -r requirements-dev.txt
+& .\.venv\Scripts\ruff.exe check .
+& $python -m pytest
 ```
 
 No Windows, o `pytest` cria um diretório temporário exclusivo para cada
