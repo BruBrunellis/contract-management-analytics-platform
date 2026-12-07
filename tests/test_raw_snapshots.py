@@ -1,12 +1,10 @@
 import os
-import shutil
 import subprocess
 import sys
 from datetime import date
 from pathlib import Path
 
 import pandas as pd
-from conftest import PROJECT_ROOT
 
 from contract_platform import generate_raw as generate
 from contract_platform import run_etl as etl
@@ -64,23 +62,21 @@ def test_snapshot_inicial_atualizacao_e_etl_por_manifesto(tmp_path):
     assert manifesto_etl["curated"]["quality"]["pipeline_run_id"] == "etl_teste"
 
 
-def test_entrada_legada_usa_raiz_do_checkout_fora_do_diretorio_corrente(tmp_path):
-    checkout = tmp_path / "checkout"
-    shutil.copytree(PROJECT_ROOT / "2.src", checkout / "2.src")
-    shutil.copytree(PROJECT_ROOT / "src" / "contract_platform", checkout / "src" / "contract_platform")
-    env = os.environ.copy()
-    env.pop(DATA_DIR_ENV, None)
-    env["PYTHONIOENCODING"] = "utf-8"
+def test_modulo_instalado_usa_raiz_de_dados_configurada_fora_do_checkout(tmp_path):
+    cwd = tmp_path / "cwd"
+    cwd.mkdir()
+    data_dir = tmp_path / "1.data"
+    env = os.environ | {DATA_DIR_ENV: str(data_dir)}
     resultado = subprocess.run(
         [
             sys.executable,
-            str(checkout / "2.src" / "generate_raw.py"),
-            "--scenario-id", "cenario_legado",
+            "-I", "-X", "utf8", "-m", "contract_platform.generate_raw",
+            "--scenario-id", "cenario_cli",
             "--qtd-empresas", "20",
             "--seed", "42",
             "--data-referencia", "2026-07-30",
         ],
-        cwd=tmp_path,
+        cwd=cwd,
         env=env,
         check=True,
         capture_output=True,
@@ -89,4 +85,4 @@ def test_entrada_legada_usa_raiz_do_checkout_fora_do_diretorio_corrente(tmp_path
     )
     manifesto = Path(resultado.stdout.removeprefix("Manifesto RAW: ").strip())
     assert manifesto.is_file()
-    assert manifesto.parent.parent == checkout / "1.data" / "1.raw" / "cenario_legado"
+    assert manifesto.parent.parent == data_dir / "1.raw" / "cenario_cli"

@@ -125,7 +125,7 @@ e os testes de consultas DuckDB. A comparação com as expressões e filtros PBI
 ## Execução
 
 ```powershell
-python .\2.src\4.analytics\build_analytics.py `
+python -m contract_platform.analytics.build_analytics `
   --etl-manifest .\1.data\3.curated\<pipeline_run_id>\etl_manifest.json
 ```
 

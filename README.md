@@ -22,7 +22,6 @@ src/contract_platform/
   staging/     # Transformações da camada staging
   curated/     # Publicações do modelo dimensional
   analytics/   # Build do DuckDB, views e consultas SQL
-2.src/         # Entradas legadas para execução a partir do checkout
 3.dashboard/   # Relatório e modelo Power BI versionados
 tests/         # Testes automatizados
 docs/          # Project Charter e documentação complementar
@@ -62,6 +61,9 @@ a seguir no PowerShell, a partir da raiz do projeto. A CI usa uv 0.13.12.
 ```powershell
 uv sync --locked --no-dev
 $python = (Resolve-Path .\.venv\Scripts\python.exe).Path
+if (-not $env:CONTRACT_PLATFORM_DATA_DIR) {
+    $env:CONTRACT_PLATFORM_DATA_DIR = Join-Path (Get-Location).Path '1.data'
+}
 ```
 
 No Linux, o interpretador fica em `.venv/bin/python`.
@@ -74,7 +76,7 @@ o caminho do manifesto do snapshot inicial, guardado em `$manifestoRaw`.
 
 ```powershell
 $cenario = "quickstart-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
-$manifestoRaw = & $python .\2.src\generate_raw.py `
+$manifestoRaw = & $python -m contract_platform.generate_raw `
   --scenario-id $cenario `
   --qtd-empresas 20 `
   --seed 42 `
@@ -89,11 +91,11 @@ O ETL usa o manifesto RAW selecionado. Após o quality gate, passe o manifesto
 da execução ao build analítico. O comando final imprime o caminho do banco.
 
 ```powershell
-$manifestoEtl = & $python .\2.src\run_etl.py --raw-manifest $manifestoRaw |
+$manifestoEtl = & $python -m contract_platform.run_etl --raw-manifest $manifestoRaw |
   ForEach-Object { if ($_ -match '^Manifesto ETL: (.+)$') { $Matches[1] } }
 if ($LASTEXITCODE -ne 0 -or -not $manifestoEtl) { throw 'Falha ao processar o snapshot.' }
 
-& $python .\2.src\4.analytics\build_analytics.py --etl-manifest $manifestoEtl
+& $python -m contract_platform.analytics.build_analytics --etl-manifest $manifestoEtl
 if ($LASTEXITCODE -ne 0) { throw 'Falha ao construir a publicação DuckDB.' }
 ```
 
@@ -110,7 +112,7 @@ do pai e atribua o manifesto do filho à variável usada no ETL.
 
 ```powershell
 $manifestoPai = $manifestoRaw
-$manifestoFilho = & $python .\2.src\update_raw.py `
+$manifestoFilho = & $python -m contract_platform.update_raw `
   --from-manifest $manifestoPai `
   --data-referencia 2026-09-30 `
   --seed 99 `
@@ -124,7 +126,7 @@ $manifestoRaw = $manifestoFilho
 ```
 
 Para publicar o filho, repita o [bloco de ETL e DuckDB](#processar-o-snapshot-e-construir-o-duckdb).
-O `run_pipeline.py` é um atalho da geração inicial até curated. A publicação
+O módulo `contract_platform.run_pipeline` é um atalho da geração inicial até curated. A publicação
 DuckDB usa o manifesto ETL emitido. Consulte o
 [contrato de atualização de cenários](docs/raw_snapshots.md) para conhecer as
 transições e a unidade de cada parâmetro.
@@ -133,19 +135,11 @@ transições e a unidade de cada parâmetro.
 
 Na raiz do checkout, execute `uv sync --locked --no-dev --no-editable`. Use o
 caminho absoluto do interpretador do ambiente para executar os módulos de
-qualquer diretório. Os argumentos são os mesmos dos scripts do quickstart.
-
-| Script do checkout | Módulo instalado |
-| --- | --- |
-| `generate_raw.py` | `python -m contract_platform.generate_raw` |
-| `update_raw.py` | `python -m contract_platform.update_raw` |
-| `run_etl.py` | `python -m contract_platform.run_etl` |
-| `4.analytics/build_analytics.py` | `python -m contract_platform.analytics.build_analytics` |
-| `run_pipeline.py` | `python -m contract_platform.run_pipeline` |
+qualquer diretório com os comandos do quickstart.
 
 Use `CONTRACT_PLATFORM_DATA_DIR` com um caminho absoluto para escolher a
-raiz de dados. Por padrão, os scripts legados usam `1.data` no checkout e
-os módulos instalados usam `.contract-platform` no diretório do usuário.
+raiz de dados. O quickstart configura `1.data` na raiz do checkout. Se a
+variável estiver ausente, os módulos usam `.contract-platform` no diretório do usuário.
 O snapshot filho usa a raiz do manifesto RAW pai. O DuckDB usa a raiz do
 lote curated ou o caminho informado em `--database`.
 
