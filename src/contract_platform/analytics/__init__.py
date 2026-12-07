@@ -1,0 +1,1 @@
+"""Camada analytics da plataforma."""

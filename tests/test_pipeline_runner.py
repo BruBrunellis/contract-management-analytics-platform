@@ -1,11 +1,10 @@
 from datetime import date
 from pathlib import Path
 
-from conftest import load_pipeline_runner
+from contract_platform import run_pipeline as runner
 
 
 def test_pipeline_runner_gera_arquivos_do_mesmo_lote(tmp_path):
-    runner = load_pipeline_runner()
     config = runner.PipelineConfig(qtd_empresas=30, seed=42, data_referencia=date(2026, 7, 30))
     raw_dir = tmp_path / "raw"
     staging_dir = tmp_path / "staging"

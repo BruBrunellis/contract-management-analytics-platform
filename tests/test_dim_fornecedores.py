@@ -1,7 +1,8 @@
 from datetime import date
 
 import pandas as pd
-from conftest import load_curated_module
+
+from contract_platform.curated import dim_fornecedores as curated
 
 
 def criar_stg_empresas(tmp_path):
@@ -59,7 +60,6 @@ def criar_stg_empresas(tmp_path):
 
 def test_publica_fornecedores_grupos_e_relacao_matriz_filial(tmp_path):
     staging = criar_stg_empresas(tmp_path)
-    curated = load_curated_module()
 
     resultado = curated.executar_publicacao(
         staging,
@@ -84,7 +84,6 @@ def test_publica_excecao_quando_filial_nao_resolve_matriz(tmp_path):
     empresas = pd.read_parquet(staging)
     empresas = empresas.loc[empresas["hierarquia"].eq("Filial")].copy()
     empresas.to_parquet(staging, index=False)
-    curated = load_curated_module()
 
     resultado = curated.executar_publicacao(
         staging,
@@ -109,7 +108,6 @@ def test_publica_excecao_quando_grupo_tem_mais_de_uma_matriz(tmp_path):
     matriz_duplicada["source_row_number"] = 5
     empresas.loc[len(empresas)] = matriz_duplicada
     empresas.to_parquet(staging, index=False)
-    curated = load_curated_module()
 
     resultado = curated.executar_publicacao(
         staging,

@@ -4,12 +4,12 @@ import re
 from collections import Counter
 from datetime import datetime
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
 import pandas as pd
 import pyarrow.parquet as pq
 
-TIMEZONE = ZoneInfo("America/Sao_Paulo")
+from ..config import TIMEZONE
+
 CONTRACT_VERSION = "1.0"
 LINEAGE_COLUMNS = ["source_file", "source_row_number", "load_date", "batch_id"]
 

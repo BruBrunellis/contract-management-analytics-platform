@@ -1,7 +1,8 @@
 from datetime import date
 
 import pandas as pd
-from conftest import load_curated_module
+
+from contract_platform.curated import fact_fornecedor_financeiro as financeiro
 
 LOTE = "20260730_120000"
 
@@ -49,7 +50,6 @@ def criar_fontes(tmp_path):
 
 def test_publica_indicadores_financeiros_anuais_por_fornecedor(tmp_path):
     staging, curated_dir = criar_fontes(tmp_path)
-    financeiro = load_curated_module("fact_fornecedor_financeiro.py")
 
     resultado = financeiro.executar_publicacao(LOTE, staging, curated_dir, curated_dir / "exceptions")
     fato = pd.read_parquet(resultado["arquivo_fact_supplier_financial"])
@@ -71,7 +71,6 @@ def test_isola_indicador_financeiro_sem_fornecedor_resolvido(tmp_path):
     fornecedores = pd.read_parquet(curated_dir / f"dim_supplier_{LOTE}.parquet")
     fornecedores.iloc[0, fornecedores.columns.get_loc("supplier_cnpj")] = "99888777000155"
     fornecedores.to_parquet(curated_dir / f"dim_supplier_{LOTE}.parquet", index=False)
-    financeiro = load_curated_module("fact_fornecedor_financeiro.py")
 
     resultado = financeiro.executar_publicacao(LOTE, staging, curated_dir, curated_dir / "exceptions")
     excecoes = pd.read_parquet(resultado["arquivo_excecoes"])

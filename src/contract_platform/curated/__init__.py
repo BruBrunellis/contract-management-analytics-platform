@@ -1,0 +1,1 @@
+"""Camada curated da plataforma."""

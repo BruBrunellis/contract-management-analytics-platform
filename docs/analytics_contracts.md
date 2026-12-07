@@ -31,7 +31,7 @@ categoria (`category_macro_group`, `category_group`, `category_family` e
 `category_name`) para consumo direto do dashboard sem recorrer às views internas
 `src_*`.
 
-As consultas de KPI ficam em `2.src/4.analytics/kpis/` e são executadas sobre
+As consultas de KPI ficam em `src/contract_platform/analytics/kpis/` e são executadas sobre
 essas views. Consulte o [dicionário de métricas](metric_dictionary.md) para
 fórmulas, grão e tratamento de exceções.
 

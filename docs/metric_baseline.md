@@ -109,7 +109,7 @@ Os grãos de origem são contrato em `vw_contracts`, aditamento em `vw_renewals`
 | `05_supplier_financial_dependency.sql` | Projeção do financeiro por CNPJ × exercício, com receita do exercício e contratos que interceptam o período. | Preservar a exposição e a razão anual. A dependência da carteira ativa tem outra população e outro denominador. |
 | `06_data_quality.sql` | Reconciliação por entidade, com contagem de exceções pré-agregada e zero quando não há exceção correspondente. | Preservar taxa, deltas, status e exceções no grão de entidade da execução. O PBIP importa as views de qualidade. |
 
-Fontes [consultas SQL de KPI](../2.src/4.analytics/kpis), [view de financeiro](../2.src/4.analytics/sql/08_vw_supplier_financials.sql) e [arquivo DAX de referência](../3.dashboard/measures/dashboard_measures.dax).
+Fontes [consultas SQL de KPI](../src/contract_platform/analytics/kpis), [view de financeiro](../src/contract_platform/analytics/sql/08_vw_supplier_financials.sql) e [arquivo DAX de referência](../3.dashboard/measures/dashboard_measures.dax).
 
 O arquivo DAX de referência tem 41 declarações, 30 com nome presente no TMDL e 11 presentes somente no arquivo auxiliar. Por exemplo, suas fórmulas anuais usam o ano escalar resolvido por `Ano Selecionado`, enquanto os fluxos em TMDL usam o conjunto de anos. `Contratos Vencidos` no auxiliar usa término anterior à data de referência e no TMDL usa status `vencido`. O auxiliar também decompõe `Risco de Aporte` em duas medidas e usa rótulos em minúsculas, enquanto o TMDL calcula os componentes internamente e exibe `Alto`, `Médio` e `Baixo`.
 

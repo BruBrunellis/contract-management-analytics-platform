@@ -6,19 +6,8 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
-ARTEFATOS_CURATED = {
-    "dim_supplier": "dim_supplier_{snapshot_id}.parquet",
-    "dim_economic_group": "dim_economic_group_{snapshot_id}.parquet",
-    "dim_calendar": "dim_calendar_{snapshot_id}.parquet",
-    "dim_category": "dim_category_{snapshot_id}.parquet",
-    "dim_contract": "dim_contract_{snapshot_id}.parquet",
-    "fact_spending": "fact_spending_{snapshot_id}.parquet",
-    "fact_rfi": "fact_rfi_{snapshot_id}.parquet",
-    "fact_renewal": "fact_renewal_{snapshot_id}.parquet",
-    "fact_supplier_financial": "fact_supplier_financial_{snapshot_id}.parquet",
-    "quality_reconciliation": "curated_reconciliation_report_{snapshot_id}.parquet",
-    "quality_exceptions": "curated_exception_index_{snapshot_id}.parquet",
-}
+from ..config import DataPaths
+from ..contracts import ARTEFATOS_CURATED, nome_artefato_curated
 
 
 class AnalyticsContractError(ValueError):
@@ -40,7 +29,7 @@ class AnalyticsInput:
 
 def carregar_entrada(caminho_manifesto):
     """Valida o handoff ETL e resolve somente os Parquets curated declarados."""
-    caminho_manifesto = Path(caminho_manifesto)
+    caminho_manifesto = Path(caminho_manifesto).resolve()
     dados = json.loads(caminho_manifesto.read_text(encoding="utf-8"))
     campos = {"pipeline_run_id", "source_snapshot_id", "scenario_id", "as_of_date", "directories", "curated"}
     ausentes = campos.difference(dados)
@@ -48,13 +37,19 @@ def carregar_entrada(caminho_manifesto):
         raise AnalyticsContractError(f"Manifesto ETL sem campos obrigatórios: {', '.join(sorted(ausentes))}.")
     if not dados["curated"].get("quality", {}).get("quality_passed"):
         raise AnalyticsContractError("O quality gate curated não foi aprovado para este pipeline run.")
-    curated_dir = Path(dados["directories"].get("curated", ""))
+    curated_path = dados["directories"].get("curated")
+    if not curated_path:
+        raise AnalyticsContractError("Manifesto ETL sem diretório curated.")
+    curated_dir = Path(curated_path)
+    if not curated_dir.is_absolute():
+        # O ETL legado gravava o manifesto na própria pasta do lote.
+        curated_dir = caminho_manifesto.parent
     if not curated_dir.is_dir():
         raise AnalyticsContractError(f"Diretório curated inexistente: {curated_dir}.")
     snapshot_id = str(dados["source_snapshot_id"])
     artifacts = {
-        nome: curated_dir / padrao.format(snapshot_id=snapshot_id)
-        for nome, padrao in ARTEFATOS_CURATED.items()
+        nome: curated_dir / nome_artefato_curated(nome, snapshot_id)
+        for nome in ARTEFATOS_CURATED
     }
     ausentes = [str(arquivo) for arquivo in artifacts.values() if not arquivo.is_file()]
     if ausentes:
@@ -73,7 +68,7 @@ def carregar_entrada(caminho_manifesto):
 def caminho_banco_padrao(entrada):
     """Deriva um banco local isolado a partir do diretório `1.data`."""
     data_dir = entrada.etl_manifest_path.parents[2]
-    return data_dir / "4.analytics" / entrada.pipeline_run_id / "contract_analytics.duckdb"
+    return DataPaths(data_dir).analytics / entrada.pipeline_run_id / "contract_analytics.duckdb"
 
 
 def literal_sql(valor):

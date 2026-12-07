@@ -1,17 +1,22 @@
 import random
 from datetime import date
 
-from conftest import load_module
+from contract_platform.generators import (
+    company_generator,
+    contract_generator,
+    risk_generator,
+    spending_generator,
+)
 
 
 def test_spending_de_contratos_vencidos_concilia_com_saldo():
     random.seed(42)
-    empresas = load_module("company_generator.py").gerar_tabela_empresas(qtd=50)
-    riscos = load_module("risk_generator.py").gerar_homologacoes_risco(empresas, date(2026, 7, 30))
-    contratos, aditamentos = load_module("contract_generator.py").gerar_tabelas_contratos(
+    empresas = company_generator.gerar_tabela_empresas(qtd=50)
+    riscos = risk_generator.gerar_homologacoes_risco(empresas, date(2026, 7, 30))
+    contratos, aditamentos = contract_generator.gerar_tabelas_contratos(
         empresas, riscos, date(2026, 7, 30)
     )
-    spending = load_module("spending_generator.py").gerar_tabela_spending(
+    spending = spending_generator.gerar_tabela_spending(
         contratos, aditamentos, date(2026, 7, 30), date(2026, 7, 30)
     )
     totais = spending.groupby("Cód_Contrato")["Valor_Pago"].sum()

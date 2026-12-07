@@ -17,11 +17,12 @@ Plataforma de dados fictícios para análise de contratos, fornecedores, riscos,
   2.staging/   # Arquivos Parquet padronizados e exceções de qualidade
   3.curated/   # Modelo dimensional, reconciliações e exceções por execução
   4.analytics/ # Bancos DuckDB por execução
-2.src/
-  1.generator/ # Geradores das fontes primárias
-  2.etl/       # Transformações da camada staging
-  3.curated/   # Publicações do modelo dimensional
-  4.analytics/ # Build do DuckDB, views e consultas SQL
+src/contract_platform/
+  generators/  # Geradores das fontes primárias
+  staging/     # Transformações da camada staging
+  curated/     # Publicações do modelo dimensional
+  analytics/   # Build do DuckDB, views e consultas SQL
+2.src/         # Entradas legadas para execução a partir do checkout
 3.dashboard/   # Relatório e modelo Power BI versionados
 tests/         # Testes automatizados
 docs/          # Project Charter e documentação complementar
@@ -126,6 +127,26 @@ DuckDB usa o manifesto ETL emitido. Consulte o
 [contrato de atualização de cenários](docs/raw_snapshots.md) para conhecer as
 transições e a unidade de cada parâmetro.
 
+### Usar o pacote instalado
+
+Instale o pacote com `python -m pip install .` a partir do checkout. Em
+seguida, os módulos podem ser executados de qualquer diretório. Os argumentos
+são os mesmos dos scripts do quickstart.
+
+| Script do checkout | Módulo instalado |
+| --- | --- |
+| `generate_raw.py` | `python -m contract_platform.generate_raw` |
+| `update_raw.py` | `python -m contract_platform.update_raw` |
+| `run_etl.py` | `python -m contract_platform.run_etl` |
+| `4.analytics/build_analytics.py` | `python -m contract_platform.analytics.build_analytics` |
+| `run_pipeline.py` | `python -m contract_platform.run_pipeline` |
+
+Use `CONTRACT_PLATFORM_DATA_DIR` com um caminho absoluto para escolher a
+raiz de dados. Por padrão, os scripts legados usam `1.data` no checkout e
+os módulos instalados usam `.contract-platform` no diretório do usuário.
+O snapshot filho usa a raiz do manifesto RAW pai. O DuckDB usa a raiz do
+lote curated ou o caminho informado em `--database`.
+
 ### Dashboard executivo
 
 O dashboard local é criado no Power BI Desktop a partir das views analíticas do
@@ -167,6 +188,5 @@ O GitHub Actions executa essas mesmas validações em pushes e pull requests par
 
 1. Publicar o dashboard no Power BI Service e definir sua estratégia de acesso.
 2. Configurar gateway e atualização agendada quando houver uma fonte de dados persistente.
-3. Centralizar utilitários compartilhados de arquivos versionados e parâmetros de execução quando a estrutura de código migrar para um pacote `src/`.
 
 Consulte o [Project Charter](docs/Contract_Management_Analytics_Project_Charter.docx) para o planejamento detalhado.

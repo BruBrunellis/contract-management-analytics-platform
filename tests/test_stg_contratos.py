@@ -2,7 +2,8 @@ from datetime import date
 
 import pandas as pd
 import pyarrow.parquet as pq
-from conftest import load_staging_module
+
+from contract_platform.staging import stg_contratos as staging
 
 
 def criar_contratos():
@@ -32,7 +33,6 @@ def criar_contratos():
 def test_staging_contratos_padroniza_schema_e_linhagem(tmp_path):
     origem = tmp_path / "contratos_ficticios_20260730_120000.csv"
     criar_contratos().to_csv(origem, index=False, encoding="utf-8-sig")
-    staging = load_staging_module("stg_contratos.py")
 
     preparado = staging.preparar_dataframe(origem, date(2026, 7, 30))
     erros = staging.validar_contratos(preparado)
@@ -54,7 +54,6 @@ def test_staging_contratos_isola_erros_e_grava_decimal_no_parquet(tmp_path):
     contratos.loc[1, "Vigência Fim"] = "2026-12-31"
     contratos.loc[1, "Valor_Total"] = -1
     contratos.to_csv(origem, index=False, encoding="utf-8-sig")
-    staging = load_staging_module("stg_contratos.py")
 
     resultado = staging.executar_staging(
         origem,
@@ -76,7 +75,6 @@ def test_staging_contratos_valida_campos_de_encerramento(tmp_path):
     contratos = criar_contratos()
     contratos.loc[0, "Status"] = "Encerrado"
     contratos.to_csv(origem, index=False, encoding="utf-8-sig")
-    staging = load_staging_module("stg_contratos.py")
 
     erros = staging.validar_contratos(staging.preparar_dataframe(origem))
 
@@ -89,7 +87,6 @@ def test_staging_contratos_marca_contract_id_duplicado(tmp_path):
     contratos = criar_contratos()
     contratos.loc[1] = contratos.loc[0]
     contratos.to_csv(origem, index=False, encoding="utf-8-sig")
-    staging = load_staging_module("stg_contratos.py")
 
     erros = staging.validar_contratos(staging.preparar_dataframe(origem))
 

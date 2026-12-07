@@ -9,4 +9,4 @@
 
 - [README](README.md) para visão geral, setup e comandos. O diretório [`docs/`](docs/) reúne os contratos técnicos e a documentação do projeto.
 - [Revisão arquitetural](docs/architecture_review.md), [roadmap](docs/implementation_roadmap.md) e [backlog](docs/implementation_backlog.json) para decisões, etapas e dependências da evolução.
-- [Contratos analíticos](docs/analytics_contracts.md) e [dicionário de métricas](docs/metric_dictionary.md) para semântica e fontes dos indicadores. O SQL fica em [`2.src/4.analytics/`](2.src/4.analytics/) e o projeto Power BI em [`3.dashboard/`](3.dashboard/).
+- [Contratos analíticos](docs/analytics_contracts.md) e [dicionário de métricas](docs/metric_dictionary.md) para semântica e fontes dos indicadores. O SQL fica em [`src/contract_platform/analytics/`](src/contract_platform/analytics/) e o projeto Power BI em [`3.dashboard/`](3.dashboard/).

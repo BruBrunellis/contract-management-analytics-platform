@@ -1,14 +1,14 @@
 import random
 
-from conftest import load_module, load_staging_module
+from contract_platform.generators import company_generator
+from contract_platform.staging import stg_empresas as staging
 
 
 def test_staging_padroniza_identificadores_e_separa_excecoes(tmp_path):
     random.seed(42)
-    empresas = load_module("company_generator.py").gerar_tabela_empresas(qtd=20)
+    empresas = company_generator.gerar_tabela_empresas(qtd=20)
     origem = tmp_path / "empresas_20260730_120000.csv"
     empresas.to_csv(origem, index=False, encoding="utf-8-sig")
-    staging = load_staging_module()
     preparado = staging.preparar_dataframe(origem)
     erros = staging.validar_empresas(preparado)
 

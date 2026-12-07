@@ -2,7 +2,8 @@ from datetime import date
 from decimal import Decimal
 
 import pandas as pd
-from conftest import load_curated_module
+
+from contract_platform.curated import facts_risco_renovacao as curated
 
 LOTE = "20260730_120000"
 
@@ -97,7 +98,6 @@ def criar_fontes(tmp_path):
 
 def test_publica_fatos_rfi_e_renewal_com_integridade(tmp_path):
     staging_dir, curated_dir = criar_fontes(tmp_path)
-    curated = load_curated_module("facts_risco_renovacao.py")
 
     resultado = curated.executar_publicacao(LOTE, staging_dir, curated_dir, curated_dir / "exceptions")
     rfi = pd.read_parquet(resultado["arquivo_fact_rfi"])
@@ -121,7 +121,6 @@ def test_eventos_sem_fornecedor_ou_contrato_vao_para_excecao(tmp_path):
     aditamentos = pd.read_parquet(staging_dir / f"stg_aditamentos_{LOTE}.parquet")
     aditamentos.loc[1, "contract_id"] = "CS99999999"
     aditamentos.to_parquet(staging_dir / f"stg_aditamentos_{LOTE}.parquet", index=False)
-    curated = load_curated_module("facts_risco_renovacao.py")
 
     resultado = curated.executar_publicacao(LOTE, staging_dir, curated_dir, curated_dir / "exceptions")
     excecoes_rfi = pd.read_parquet(resultado["arquivo_excecoes_rfi"])

@@ -2,14 +2,15 @@ import random
 from datetime import date
 
 import pandas as pd
-from conftest import load_module
+
+from contract_platform.generators import company_generator, contract_generator, risk_generator
 
 
 def test_contratos_ativos_possuem_risco_aprovado_e_encerrados_risco_alto():
     random.seed(42)
-    empresas = load_module("company_generator.py").gerar_tabela_empresas(qtd=50)
-    riscos = load_module("risk_generator.py").gerar_homologacoes_risco(empresas, date(2026, 7, 30))
-    contratos, _ = load_module("contract_generator.py").gerar_tabelas_contratos(
+    empresas = company_generator.gerar_tabela_empresas(qtd=50)
+    riscos = risk_generator.gerar_homologacoes_risco(empresas, date(2026, 7, 30))
+    contratos, _ = contract_generator.gerar_tabelas_contratos(
         empresas, riscos, date(2026, 7, 30)
     )
     riscos_atuais = riscos[riscos["Data_Avaliacao"].str.startswith("2026")][
@@ -25,10 +26,8 @@ def test_contratos_ativos_possuem_risco_aprovado_e_encerrados_risco_alto():
 
 def test_valor_original_usa_faturamento_do_ano_de_inicio_e_respeita_exposicao():
     random.seed(42)
-    company_generator = load_module("company_generator.py")
-    contract_generator = load_module("contract_generator.py")
     empresas = company_generator.gerar_tabela_empresas(qtd=50)
-    riscos = load_module("risk_generator.py").gerar_homologacoes_risco(empresas, date(2026, 7, 30))
+    riscos = risk_generator.gerar_homologacoes_risco(empresas, date(2026, 7, 30))
     contratos, _ = contract_generator.gerar_tabelas_contratos(
         empresas,
         riscos,

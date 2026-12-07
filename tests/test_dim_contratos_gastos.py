@@ -2,7 +2,8 @@ from datetime import date
 from decimal import Decimal
 
 import pandas as pd
-from conftest import load_curated_module
+
+from contract_platform.curated import dim_contratos_gastos as curated
 
 LOTE = "20260730_120000"
 
@@ -74,7 +75,6 @@ def criar_fontes(tmp_path):
 
 def test_publica_dim_contract_e_fact_spending_com_chaves_resolvidas(tmp_path):
     staging_dir, curated_dir = criar_fontes(tmp_path)
-    curated = load_curated_module("dim_contratos_gastos.py")
 
     resultado = curated.executar_publicacao(LOTE, staging_dir, curated_dir, curated_dir / "exceptions")
     contratos = pd.read_parquet(resultado["arquivo_dim_contract"])
@@ -97,7 +97,6 @@ def test_pagamento_sem_contrato_publicado_vai_para_excecao_e_reconcilia(tmp_path
     pagamentos.loc[1, "contract_id"] = "CS99999999"
     pagamentos.loc[1, "payment_value"] = Decimal("250.00")
     pagamentos.to_parquet(staging_dir / f"stg_pagamentos_{LOTE}.parquet", index=False)
-    curated = load_curated_module("dim_contratos_gastos.py")
 
     resultado = curated.executar_publicacao(LOTE, staging_dir, curated_dir, curated_dir / "exceptions")
     excecoes = pd.read_parquet(resultado["arquivo_excecoes_pagamentos"])
@@ -115,7 +114,6 @@ def test_contrato_sem_fornecedor_dimensionado_vai_para_excecao(tmp_path):
     contratos = pd.read_parquet(staging_dir / f"stg_contratos_{LOTE}.parquet")
     contratos.loc[0, "supplier_cnpj"] = "99888777000155"
     contratos.to_parquet(staging_dir / f"stg_contratos_{LOTE}.parquet", index=False)
-    curated = load_curated_module("dim_contratos_gastos.py")
 
     resultado = curated.executar_publicacao(LOTE, staging_dir, curated_dir, curated_dir / "exceptions")
     excecoes = pd.read_parquet(resultado["arquivo_excecoes_contratos"])

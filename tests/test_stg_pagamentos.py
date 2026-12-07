@@ -2,7 +2,8 @@ from datetime import date
 
 import pandas as pd
 import pyarrow.parquet as pq
-from conftest import load_staging_module
+
+from contract_platform.staging import stg_pagamentos as staging
 
 
 def criar_pagamentos():
@@ -31,7 +32,6 @@ def criar_stg_contratos(tmp_path):
 def test_staging_pagamentos_padroniza_e_valida_referencia(tmp_path):
     origem = tmp_path / "spending_ficticio_20260730_120000.csv"
     criar_pagamentos().to_csv(origem, index=False, encoding="utf-8-sig")
-    staging = load_staging_module("stg_pagamentos.py")
 
     preparado = staging.preparar_dataframe(origem, date(2026, 7, 30))
     erros = staging.validar_pagamentos(preparado, {"CS00000001"})
@@ -51,7 +51,6 @@ def test_staging_pagamentos_separa_excecoes_e_grava_decimal(tmp_path):
     pagamentos.loc[1, "Data_Pagamento"] = "data-inválida"
     pagamentos.loc[1, "Valor_Pago"] = 0
     pagamentos.to_csv(origem, index=False, encoding="utf-8-sig")
-    staging = load_staging_module("stg_pagamentos.py")
 
     resultado = staging.executar_staging(
         origem,
@@ -76,7 +75,6 @@ def test_staging_pagamentos_marca_payment_id_duplicado(tmp_path):
     pagamentos = criar_pagamentos()
     pagamentos.loc[1] = pagamentos.loc[0]
     pagamentos.to_csv(origem, index=False, encoding="utf-8-sig")
-    staging = load_staging_module("stg_pagamentos.py")
 
     erros = staging.validar_pagamentos(staging.preparar_dataframe(origem), {"CS00000001"})
 

@@ -2,7 +2,8 @@ from datetime import date
 
 import pandas as pd
 import pyarrow.parquet as pq
-from conftest import load_staging_module
+
+from contract_platform.staging import stg_aditamentos as staging
 
 
 def criar_aditamentos():
@@ -37,7 +38,6 @@ def criar_stg_contratos(tmp_path):
 def test_staging_aditamentos_padroniza_ids_e_valida_referencia(tmp_path):
     origem = tmp_path / "aditamentos_20260730_120000.csv"
     criar_aditamentos().to_csv(origem, index=False, encoding="utf-8-sig")
-    staging = load_staging_module("stg_aditamentos.py")
 
     preparado = staging.preparar_dataframe(origem, date(2026, 7, 30))
     erros = staging.validar_aditamentos(preparado, {"CS00000001"})
@@ -56,7 +56,6 @@ def test_staging_aditamentos_separa_contrato_ausente_e_dados_invalidos(tmp_path)
     aditamentos.loc[0, "Vigência_Fim"] = "2026-01-01"
     aditamentos.loc[0, "Valor"] = 0
     aditamentos.to_csv(origem, index=False, encoding="utf-8-sig")
-    staging = load_staging_module("stg_aditamentos.py")
 
     resultado = staging.executar_staging(
         origem,
@@ -82,7 +81,6 @@ def test_staging_aditamentos_marca_evento_duplicado_e_aporte_fora_da_renovacao(t
     aditamentos.loc[1, "Vigência_Inicio"] = "2027-01-01"
     aditamentos.loc[1, "Vigência_Fim"] = "2027-12-31"
     aditamentos.to_csv(origem, index=False, encoding="utf-8-sig")
-    staging = load_staging_module("stg_aditamentos.py")
 
     erros = staging.validar_aditamentos(staging.preparar_dataframe(origem), {"CS00000001"})
 
@@ -93,7 +91,6 @@ def test_staging_aditamentos_marca_evento_duplicado_e_aporte_fora_da_renovacao(t
 def test_staging_aditamentos_grava_valor_decimal(tmp_path):
     origem = tmp_path / "aditamentos_20260730_120000.csv"
     criar_aditamentos().to_csv(origem, index=False, encoding="utf-8-sig")
-    staging = load_staging_module("stg_aditamentos.py")
 
     resultado = staging.executar_staging(
         origem,

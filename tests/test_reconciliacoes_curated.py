@@ -2,7 +2,8 @@ from datetime import date
 from decimal import Decimal
 
 import pandas as pd
-from conftest import load_curated_module
+
+from contract_platform.curated import reconciliacoes_curated as quality
 
 LOTE = "20260730_120000"
 
@@ -135,7 +136,6 @@ def criar_artefatos(tmp_path):
 
 def test_reconciliacao_aprovada_publica_relatorio(tmp_path):
     staging, curated_dir, exceptions, _ = criar_artefatos(tmp_path)
-    quality = load_curated_module("reconciliacoes_curated.py")
 
     resultado = quality.executar_reconciliacoes(LOTE, staging, curated_dir, exceptions)
     relatorio = pd.read_parquet(resultado["arquivo_relatorio"])
@@ -163,7 +163,6 @@ def test_match_rate_reprovado_consolida_indice_de_excecoes(tmp_path):
         exceptions,
         "fact_spending_exceptions",
     )
-    quality = load_curated_module("reconciliacoes_curated.py")
 
     resultado = quality.executar_reconciliacoes(LOTE, staging, curated_dir, exceptions, min_match_rate=0.95)
     indice = pd.read_parquet(resultado["arquivo_indice_excecoes"])

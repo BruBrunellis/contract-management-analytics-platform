@@ -1,29 +1,17 @@
-import importlib.util
 import json
-import sys
 from datetime import date
 
 import duckdb
 import pytest
-from conftest import PROJECT_ROOT
 
-SCRIPT_DIR = PROJECT_ROOT / "2.src"
-
-
-def carregar_script(caminho_relativo):
-    caminho = SCRIPT_DIR / caminho_relativo
-    if str(caminho.parent) not in sys.path:
-        sys.path.insert(0, str(caminho.parent))
-    spec = importlib.util.spec_from_file_location(caminho.stem, caminho)
-    modulo = importlib.util.module_from_spec(spec)
-    sys.modules[caminho.stem] = modulo
-    spec.loader.exec_module(modulo)
-    return modulo
+from contract_platform import generate_raw as generate
+from contract_platform import run_etl as etl
+from contract_platform.analytics import analytics_framework
+from contract_platform.analytics import build_analytics as analytics
+from contract_platform.analytics.resources import KPI_DIR, arquivos_sql
 
 
 def gerar_manifesto_etl(tmp_path):
-    generate = carregar_script("generate_raw.py")
-    etl = carregar_script("run_etl.py")
     raw = generate.gerar_snapshot_inicial(
         generate.RawGenerationConfig(
             scenario_id="analytics_test",
@@ -39,9 +27,14 @@ def gerar_manifesto_etl(tmp_path):
     )["arquivo_manifesto"]
 
 
-def test_recria_views_duckdb_por_manifesto_etl(tmp_path):
+def test_recria_views_duckdb_por_manifesto_etl(tmp_path, monkeypatch):
     arquivo_manifesto = gerar_manifesto_etl(tmp_path)
-    analytics = carregar_script("4.analytics/build_analytics.py")
+    dados = json.loads(arquivo_manifesto.read_text(encoding="utf-8"))
+    dados["directories"]["curated"] = str(arquivo_manifesto.parent.relative_to(tmp_path))
+    arquivo_manifesto.write_text(json.dumps(dados), encoding="utf-8")
+    outro_diretorio = tmp_path / "outro-diretorio"
+    outro_diretorio.mkdir()
+    monkeypatch.chdir(outro_diretorio)
     arquivo_banco = tmp_path / "analytics.duckdb"
 
     resultado = analytics.recriar_views(arquivo_manifesto, arquivo_banco)
@@ -62,7 +55,7 @@ def test_recria_views_duckdb_por_manifesto_etl(tmp_path):
         for view in ["vw_contracts", "vw_spending", "vw_renewals"]:
             colunas_categoria = conexao.execute(f"DESCRIBE {view}").fetchdf()["column_name"].tolist()
             assert {"category_macro_group", "category_group", "category_family"}.issubset(colunas_categoria)
-        for arquivo_sql in sorted((SCRIPT_DIR / "4.analytics" / "kpis").glob("*.sql")):
+        for arquivo_sql in arquivos_sql(KPI_DIR):
             assert conexao.execute(arquivo_sql.read_text(encoding="utf-8")).fetchall() is not None
         assert conexao.execute(
             "SELECT count(*) FROM metric_contract_expiry()"
@@ -88,7 +81,6 @@ def test_recria_views_duckdb_por_manifesto_etl(tmp_path):
 
 def test_rejeita_manifesto_com_quality_gate_reprovado(tmp_path):
     arquivo_manifesto = gerar_manifesto_etl(tmp_path)
-    analytics_framework = carregar_script("4.analytics/analytics_framework.py")
     dados = json.loads(arquivo_manifesto.read_text(encoding="utf-8"))
     dados["curated"]["quality"]["quality_passed"] = False
     manifesto_invalido = tmp_path / "etl_manifest_invalid.json"
