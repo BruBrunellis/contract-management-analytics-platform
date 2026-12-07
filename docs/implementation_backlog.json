@@ -94,8 +94,8 @@
         "SQL e dicionário concordam; diferenças diante do PBIP estão resolvidas ou justificadas explicitamente."
       ],
       "refs": [
-        "2.scr/4.analytics/sql/08_vw_supplier_financials.sql",
-        "2.scr/4.analytics/kpis",
+        "src/contract_platform/analytics/sql/08_vw_supplier_financials.sql",
+        "src/contract_platform/analytics/kpis",
         "docs/metric_dictionary.md"
       ]
     },
@@ -123,7 +123,7 @@
         "Documentação não apresenta componentes futuros como implementados."
       ],
       "refs": [
-        "2.scr/update_raw.py",
+        "src/contract_platform/update_raw.py",
         "docs/raw_snapshots.md",
         "README.md",
         "3.dashboard/README.md"
@@ -159,8 +159,8 @@
         "pyproject.toml",
         "requirements.txt",
         "requirements-dev.txt",
-        "2.scr/run_pipeline.py",
-        "2.scr/run_etl.py"
+        "src/contract_platform/run_pipeline.py",
+        "src/contract_platform/run_etl.py"
       ]
     },
     {
@@ -190,9 +190,9 @@
         "Repetir a mesma configuração, código e snapshot pai reproduz os mesmos dados de negócio."
       ],
       "refs": [
-        "2.scr/update_raw.py",
-        "2.scr/generate_raw.py",
-        "2.scr/raw_snapshot_framework.py",
+        "src/contract_platform/update_raw.py",
+        "src/contract_platform/generate_raw.py",
+        "src/contract_platform/raw_snapshot_framework.py",
         "tests/test_raw_snapshots.py"
       ]
     },
@@ -223,11 +223,11 @@
         "Manifestos identificam horizonte e versão do contrato, e snapshots antigos têm caminho de leitura documentado."
       ],
       "refs": [
-        "2.scr/1.generator/company_generator.py",
-        "2.scr/1.generator/contract_generator.py",
-        "2.scr/2.etl/stg_empresas.py",
-        "2.scr/3.curated/fact_fornecedor_financeiro.py",
-        "2.scr/3.curated/reconciliacoes_curated.py"
+        "src/contract_platform/generators/company_generator.py",
+        "src/contract_platform/generators/contract_generator.py",
+        "src/contract_platform/staging/stg_empresas.py",
+        "src/contract_platform/curated/fact_fornecedor_financeiro.py",
+        "src/contract_platform/curated/reconciliacoes_curated.py"
       ]
     },
     {
@@ -257,8 +257,8 @@
       ],
       "refs": [
         "docs/architecture_review.md §7",
-        "2.scr/raw_snapshot_framework.py",
-        "2.scr/run_etl.py"
+        "src/contract_platform/raw_snapshot_framework.py",
+        "src/contract_platform/run_etl.py"
       ]
     },
     {
@@ -288,9 +288,9 @@
         "Falha parcial não produz manifesto de sucesso completo e fica identificada no histórico."
       ],
       "refs": [
-        "2.scr/run_etl.py",
-        "2.scr/2.etl",
-        "2.scr/3.curated",
+        "src/contract_platform/run_etl.py",
+        "src/contract_platform/staging",
+        "src/contract_platform/curated",
         "docs/architecture_review.md §§5,7"
       ]
     },
@@ -322,8 +322,8 @@
         "Manifesto aprovado permite identificar exatamente o cenário, snapshot e execução publicados."
       ],
       "refs": [
-        "2.scr/4.analytics/build_analytics.py",
-        "2.scr/4.analytics/analytics_framework.py",
+        "src/contract_platform/analytics/build_analytics.py",
+        "src/contract_platform/analytics/analytics_framework.py",
         "tests/test_analytics_duckdb.py"
       ]
     },
@@ -357,9 +357,9 @@
         "Falhas apresentam etapa e evidência; nenhuma seleção combina arquivos mais recentes de cenários distintos."
       ],
       "refs": [
-        "2.scr/run_pipeline.py",
-        "2.scr/generate_raw.py",
-        "2.scr/update_raw.py",
+        "src/contract_platform/run_pipeline.py",
+        "src/contract_platform/generate_raw.py",
+        "src/contract_platform/update_raw.py",
         "docs/architecture_review.md §5"
       ]
     },
@@ -519,7 +519,7 @@
         "Filtros, vazios, nulos e navegação acessível são cobertos."
       ],
       "refs": [
-        "2.scr/4.analytics/kpis/03_spending_concentration.sql",
+        "src/contract_platform/analytics/kpis/03_spending_concentration.sql",
         "docs/dashboard_specification.md"
       ]
     },
@@ -551,7 +551,7 @@
         "Empates de avaliações, fornecedores sem contratos e detalhes têm tratamento testado."
       ],
       "refs": [
-        "2.scr/4.analytics/sql/08_vw_supplier_financials.sql",
+        "src/contract_platform/analytics/sql/08_vw_supplier_financials.sql",
         "docs/metric_dictionary.md",
         "docs/dashboard_specification.md"
       ]
@@ -585,10 +585,10 @@
         "Testes cobrem qualidade aprovada, falha, ausência de exceções e contagens monetárias pertinentes."
       ],
       "refs": [
-        "2.scr/2.etl/staging_framework.py",
-        "2.scr/3.curated/reconciliacoes_curated.py",
-        "2.scr/4.analytics/sql/05_vw_quality_reconciliation.sql",
-        "2.scr/4.analytics/sql/06_vw_quality_exceptions.sql"
+        "src/contract_platform/staging/staging_framework.py",
+        "src/contract_platform/curated/reconciliacoes_curated.py",
+        "src/contract_platform/analytics/sql/05_vw_quality_reconciliation.sql",
+        "src/contract_platform/analytics/sql/06_vw_quality_exceptions.sql"
       ]
     },
     {

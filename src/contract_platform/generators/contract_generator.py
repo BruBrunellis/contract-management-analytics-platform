@@ -48,13 +48,15 @@ def quantidade_contratos(
     porte,
     hierarquia,
     probabilidade_outlier=PROBABILIDADE_OUTLIER_QTD_CONTRATOS,
+    *,
+    rng=random,
 ):
     """Define a quantidade de contratos conforme porte e posição societária."""
     if hierarquia == "Filial":
-        return random.randint(1, 3) if porte in {"Médio", "Grande"} else 1
+        return rng.randint(1, 3) if porte in {"Médio", "Grande"} else 1
 
-    if porte == "Grande" and random.random() < probabilidade_outlier:
-        return random.randint(*FAIXA_CONTRATOS_GRANDE_OUTLIER)
+    if porte == "Grande" and rng.random() < probabilidade_outlier:
+        return rng.randint(*FAIXA_CONTRATOS_GRANDE_OUTLIER)
 
     faixas_matriz = {
         "Grande": (1, 5),
@@ -62,7 +64,7 @@ def quantidade_contratos(
         "Pequeno": (1, 3),
         "Microempresa": (1, 1),
     }
-    return random.randint(*faixas_matriz[porte])
+    return rng.randint(*faixas_matriz[porte])
 
 
 def faturamento_base_contrato(empresa, vigencia_inicio):
@@ -86,6 +88,8 @@ def calcular_valor_original(
     quantidade_planejada,
     exposicao_anual,
     limites_exposicao,
+    *,
+    rng=random,
 ):
     """Calcula um valor anualizado sem exceder a exposição anual do fornecedor."""
     faturamento, ano_base = faturamento_base_contrato(empresa, vigencia_inicio)
@@ -95,23 +99,23 @@ def calcular_valor_original(
 
     fator_maximo = min(0.35, limites_exposicao[ano_base] / faturamento / quantidade_planejada * 1.5)
     fator_minimo = min(0.01, fator_maximo / 4)
-    valor_sugerido = faturamento * random.uniform(fator_minimo, fator_maximo)
+    valor_sugerido = faturamento * rng.uniform(fator_minimo, fator_maximo)
     valor_original = round(min(valor_sugerido, capacidade_disponivel), 2)
     exposicao_anual[ano_base] = round(exposicao_anual[ano_base] + valor_original, 2)
     return valor_original
 
 
-def selecionar_escopo(razao_social):
+def selecionar_escopo(razao_social, *, rng=random):
     """Seleciona um escopo coerente com a atividade da razão social."""
     for atividade, escopos in ESCOPOS_POR_ATIVIDADE.items():
         if atividade.lower() in razao_social.lower():
-            return random.choice(escopos)
-    return random.choice(ESCOPOS_GERAIS)
+            return rng.choice(escopos)
+    return rng.choice(ESCOPOS_GERAIS)
 
 
-def distribuir_valor(valor_total, quantidade):
+def distribuir_valor(valor_total, quantidade, *, rng=random):
     """Distribui um valor em parcelas positivas, preservando o total por centavos."""
-    pesos = [random.uniform(0.3, 1.0) for _ in range(quantidade)]
+    pesos = [rng.uniform(0.3, 1.0) for _ in range(quantidade)]
     soma_pesos = sum(pesos)
     valores = [round(valor_total * peso / soma_pesos, 2) for peso in pesos[:-1]]
     valores.append(round(valor_total - sum(valores), 2))
@@ -126,22 +130,24 @@ def gerar_aportes(
     sequencia,
     eh_outlier,
     probabilidade_aporte=PROBABILIDADE_APORTE,
+    *,
+    rng=random,
 ):
     """Cria aportes pontuais dentro de um ciclo de renovação."""
-    if not eh_outlier and random.random() >= probabilidade_aporte:
+    if not eh_outlier and rng.random() >= probabilidade_aporte:
         return [], 0.0, sequencia
 
     fator_aporte = (
-        random.uniform(1.01, 1.50)
+        rng.uniform(1.01, 1.50)
         if eh_outlier
-        else random.uniform(0.01, 0.30)
+        else rng.uniform(0.01, 0.30)
     )
     valor_total_aportado = round(valor_renovacao * fator_aporte, 2)
-    qtd_aportes = random.randint(1, 3) if eh_outlier else random.randint(1, 2)
-    valores = distribuir_valor(valor_total_aportado, qtd_aportes)
+    qtd_aportes = rng.randint(1, 3) if eh_outlier else rng.randint(1, 2)
+    valores = distribuir_valor(valor_total_aportado, qtd_aportes, rng=rng)
     dias_ciclo = max((fim_ciclo - inicio_ciclo).days, 1)
     dias_aporte = sorted(
-        random.randint(round(dias_ciclo * 0.25), round(dias_ciclo * 0.75))
+        rng.randint(round(dias_ciclo * 0.25), round(dias_ciclo * 0.75))
         for _ in range(qtd_aportes)
     )
 
@@ -184,6 +190,8 @@ def gerar_aditamentos(
     data_referencia,
     probabilidade_outlier=PROBABILIDADE_OUTLIER,
     probabilidade_aporte=PROBABILIDADE_APORTE,
+    *,
+    rng=random,
 ):
     """Gera renovação apenas quando a avaliação de risco anual é aprovada."""
     if not renovado:
@@ -208,7 +216,7 @@ def gerar_aditamentos(
         if avaliacao is None or avaliacao["Resultado_Homologacao"] != "Aprovada":
             return aditamentos, round(valor_renovado, 2), round(valor_aportado, 2), True, inicio_ciclo, avaliacao
         ultimo_valor_anualizado = round(
-            ultimo_valor_anualizado * random.uniform(0.85, 1.15),
+            ultimo_valor_anualizado * rng.uniform(0.85, 1.15),
             2,
         )
         valor_renovado += ultimo_valor_anualizado
@@ -222,7 +230,7 @@ def gerar_aditamentos(
             "Sequencia_Aditamento": sequencia,
         })
 
-        eh_outlier = random.random() < probabilidade_outlier
+        eh_outlier = rng.random() < probabilidade_outlier
         aportes, valor_ciclo_aportado, sequencia = gerar_aportes(
             codigo_contrato,
             inicio_ciclo,
@@ -231,6 +239,7 @@ def gerar_aditamentos(
             sequencia,
             eh_outlier,
             probabilidade_aporte,
+            rng=rng,
         )
         aditamentos.extend(aportes)
         valor_aportado += valor_ciclo_aportado
@@ -238,13 +247,22 @@ def gerar_aditamentos(
     return aditamentos, round(valor_renovado, 2), round(valor_aportado, 2), False, None, None
 
 
-def calcular_saldo(valor_total, valor_disponivel, vigencia_inicio, vigencia_fim, data_referencia, eh_outlier_consumo):
+def calcular_saldo(
+    valor_total,
+    valor_disponivel,
+    vigencia_inicio,
+    vigencia_fim,
+    data_referencia,
+    eh_outlier_consumo,
+    *,
+    rng=random,
+):
     """Calcula saldo sem consumir ciclos de renovação ou aporte ainda futuros."""
     if vigencia_fim < data_referencia:
         percentual_saldo = (
-            random.uniform(0.20, 0.70)
+            rng.uniform(0.20, 0.70)
             if eh_outlier_consumo
-            else random.uniform(0.00, 0.10)
+            else rng.uniform(0.00, 0.10)
         )
         return round(valor_total * percentual_saldo, 2), "Vencido"
 
@@ -252,9 +270,9 @@ def calcular_saldo(valor_total, valor_disponivel, vigencia_inicio, vigencia_fim,
     dias_decorridos = min(max((data_referencia - vigencia_inicio).days, 0), total_dias)
     percentual_saldo_esperado = 1 - dias_decorridos / total_dias
     if eh_outlier_consumo:
-        percentual_saldo = random.uniform(0.00, 0.10) if random.choice([True, False]) else random.uniform(0.85, 0.98)
+        percentual_saldo = rng.uniform(0.00, 0.10) if rng.choice([True, False]) else rng.uniform(0.85, 0.98)
     else:
-        percentual_saldo = min(max(percentual_saldo_esperado + random.uniform(-0.08, 0.08), 0.02), 0.98)
+        percentual_saldo = min(max(percentual_saldo_esperado + rng.uniform(-0.08, 0.08), 0.02), 0.98)
     valor_consumido = round(valor_disponivel * (1 - percentual_saldo), 2)
     return round(valor_total - valor_consumido, 2), "Ativo"
 
@@ -268,6 +286,8 @@ def gerar_tabelas_contratos(
     probabilidade_outlier_qtd_contratos=PROBABILIDADE_OUTLIER_QTD_CONTRATOS,
     limite_exposicao_normal=LIMITE_EXPOSICAO_NORMAL,
     limite_exposicao_outlier=LIMITE_EXPOSICAO_OUTLIER,
+    *,
+    rng=random,
 ):
     """Gera tabelas de contratos e de aditamentos detalhados."""
     data_referencia = data_referencia or datetime.now(TIMEZONE).date()
@@ -279,18 +299,19 @@ def gerar_tabelas_contratos(
             empresa["Porte_Empresa"],
             empresa["Hierarquia"],
             probabilidade_outlier_qtd_contratos,
+            rng=rng,
         )
         carteira_outlier = empresa["Porte_Empresa"] == "Grande" and quantidade_planejada > 5
         faixa_limite = limite_exposicao_outlier if carteira_outlier else limite_exposicao_normal
-        fator_limite = random.uniform(*faixa_limite)
+        fator_limite = rng.uniform(*faixa_limite)
         limites_exposicao = calcular_limites_exposicao(empresa, fator_limite)
         exposicao_anual = dict.fromkeys(limites_exposicao, 0.0)
 
         for _ in range(quantidade_planejada):
-            duracao_meses = random.randint(6, 120)
+            duracao_meses = rng.randint(6, 120)
             inicio_minimo = date(2022, 1, 1)
             inicio_maximo = data_referencia - timedelta(days=26)
-            vigencia_inicio = inicio_minimo + timedelta(days=random.randint(0, (inicio_maximo - inicio_minimo).days))
+            vigencia_inicio = inicio_minimo + timedelta(days=rng.randint(0, (inicio_maximo - inicio_minimo).days))
             vigencia_fim = vigencia_inicio + relativedelta(months=duracao_meses) - timedelta(days=1)
             avaliacao_inicial = obter_avaliacao_risco(df_riscos, empresa["CNPJ"], vigencia_inicio)
             if avaliacao_inicial is None or avaliacao_inicial["Resultado_Homologacao"] != "Aprovada":
@@ -301,12 +322,13 @@ def gerar_tabelas_contratos(
                 quantidade_planejada,
                 exposicao_anual,
                 limites_exposicao,
+                rng=rng,
             )
             if valor_original <= 0:
                 continue
             codigo_contrato = f"CS{codigo_counter:08d}"
             codigo_counter += 1
-            renovado = duracao_meses >= 24 and random.choice([True, False])
+            renovado = duracao_meses >= 24 and rng.choice([True, False])
             aditamentos_contrato, valor_renovado, valor_aportado, encerrado_por_risco, data_encerramento, avaliacao_encerramento = gerar_aditamentos(
                 codigo_contrato,
                 empresa["CNPJ"],
@@ -319,6 +341,7 @@ def gerar_tabelas_contratos(
                 data_referencia,
                 probabilidade_outlier,
                 probabilidade_aporte,
+                rng=rng,
             )
             if encerrado_por_risco:
                 vigencia_fim = data_encerramento - timedelta(days=1)
@@ -348,11 +371,12 @@ def gerar_tabelas_contratos(
                 vigencia_inicio,
                 vigencia_fim,
                 data_referencia,
-                random.random() < probabilidade_outlier,
+                rng.random() < probabilidade_outlier,
+                rng=rng,
             )
             if encerrado_por_risco:
                 status = "Encerrado"
-            escopo = selecionar_escopo(empresa["Razao_Social"])
+            escopo = selecionar_escopo(empresa["Razao_Social"], rng=rng)
             contratos.append({
                 "Cód_Contrato": codigo_contrato,
                 "Nome_Contrato": f"Contrato de {escopo} - {empresa['Razao_Social'].split()[0]}",

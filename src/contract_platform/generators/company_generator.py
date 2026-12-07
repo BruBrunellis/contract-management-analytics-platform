@@ -37,10 +37,10 @@ PREFIXOS = [
 ]
 
 
-def gerar_cnpj_ficticio():
+def gerar_cnpj_ficticio(*, rng=random):
     """Gera um CNPJ fictício no formato de matriz."""
-    raiz = "".join(str(random.randint(0, 9)) for _ in range(8))
-    return f"{raiz[:2]}.{raiz[2:5]}.{raiz[5:]}/0001-{random.randint(10, 99):02d}"
+    raiz = "".join(str(rng.randint(0, 9)) for _ in range(8))
+    return f"{raiz[:2]}.{raiz[2:5]}.{raiz[5:]}/0001-{rng.randint(10, 99):02d}"
 
 
 def gerar_cnpj_filial(cnpj_matriz, numero_filial):
@@ -50,8 +50,8 @@ def gerar_cnpj_filial(cnpj_matriz, numero_filial):
     return f"{raiz[:2]}.{raiz[2:5]}.{raiz[5:]}/{numero_filial:04d}-{verificadores}"
 
 
-def gerar_razao_social(atividade):
-    return f"{random.choice(PREFIXOS)} {atividade} {random.choice(['Ltda.', 'S.A.'])}"
+def gerar_razao_social(atividade, *, rng=random):
+    return f"{rng.choice(PREFIXOS)} {atividade} {rng.choice(['Ltda.', 'S.A.'])}"
 
 
 def classificar_porte(faturamento):
@@ -74,9 +74,9 @@ def definir_estagio(idade):
     return "Consolidada"
 
 
-def definir_cenario(idade):
+def definir_cenario(idade, *, rng=random):
     """Define um cenário financeiro; unicórnios são restritos a empresas jovens."""
-    sorteio = random.random()
+    sorteio = rng.random()
     if idade <= 12 and sorteio < 0.03:
         return "Unicórnio"
     if sorteio < 0.15:
@@ -88,56 +88,56 @@ def definir_cenario(idade):
     return "Normal"
 
 
-def fator_faturamento_inicial(estagio, cenario):
+def fator_faturamento_inicial(estagio, cenario, *, rng=random):
     faixas_estagio = {
         "Jovem": (0.8, 8.0),
         "Em crescimento": (3.0, 18.0),
         "Madura": (8.0, 45.0),
         "Consolidada": (15.0, 90.0),
     }
-    fator = random.uniform(*faixas_estagio[estagio])
+    fator = rng.uniform(*faixas_estagio[estagio])
     if cenario == "Unicórnio":
-        fator *= random.uniform(4.0, 10.0)
+        fator *= rng.uniform(4.0, 10.0)
     elif cenario == "Expansão":
-        fator *= random.uniform(1.2, 2.0)
+        fator *= rng.uniform(1.2, 2.0)
     elif cenario == "Em decadência":
-        fator *= random.uniform(0.5, 0.9)
+        fator *= rng.uniform(0.5, 0.9)
     return fator
 
 
-def taxa_crescimento(cenario, estagio):
+def taxa_crescimento(cenario, estagio, *, rng=random):
     if cenario == "Unicórnio":
-        return random.uniform(0.35, 0.80)
+        return rng.uniform(0.35, 0.80)
     if cenario == "Expansão":
-        return random.uniform(0.12, 0.35)
+        return rng.uniform(0.12, 0.35)
     if cenario == "Estagnada":
-        return random.uniform(-0.03, 0.03)
+        return rng.uniform(-0.03, 0.03)
     if cenario == "Em decadência":
-        return random.uniform(-0.18, -0.05)
+        return rng.uniform(-0.18, -0.05)
     if estagio == "Jovem":
-        return random.uniform(0.05, 0.18)
+        return rng.uniform(0.05, 0.18)
     if estagio == "Em crescimento":
-        return random.uniform(0.03, 0.12)
-    return random.uniform(-0.02, 0.08)
+        return rng.uniform(0.03, 0.12)
+    return rng.uniform(-0.02, 0.08)
 
 
-def gerar_indicadores_financeiros(capital, perfil, estagio, cenario):
+def gerar_indicadores_financeiros(capital, perfil, estagio, cenario, *, rng=random):
     """Gera receita, custos e lucro conectando produtividade e estrutura de pessoal."""
-    faturamentos = [round(capital * fator_faturamento_inicial(estagio, cenario), 2)]
+    faturamentos = [round(capital * fator_faturamento_inicial(estagio, cenario, rng=rng), 2)]
     for _ in range(4):
-        crescimento = taxa_crescimento(cenario, estagio) + random.uniform(-0.025, 0.025)
+        crescimento = taxa_crescimento(cenario, estagio, rng=rng) + rng.uniform(-0.025, 0.025)
         faturamentos.append(round(max(faturamentos[-1] * (1 + crescimento), 50_000), 2))
 
-    receita_por_funcionario = random.uniform(*perfil["receita_func"])
-    custo_anual_funcionario = random.uniform(*perfil["custo_func"])
+    receita_por_funcionario = rng.uniform(*perfil["receita_func"])
+    custo_anual_funcionario = rng.uniform(*perfil["custo_func"])
     custos, folhas, lucros_brutos, juros, lucros_liquidos = [], [], [], [], []
     for faturamento in faturamentos:
         funcionarios_ano = max(1, round(faturamento / receita_por_funcionario))
         folha = round(funcionarios_ano * custo_anual_funcionario, 2)
-        custo_operacional = faturamento * random.uniform(*perfil["custo_operacional"])
+        custo_operacional = faturamento * rng.uniform(*perfil["custo_operacional"])
         custo_total = round(min(folha + custo_operacional, faturamento * 0.98), 2)
         lucro_bruto = round(faturamento - custo_total, 2)
-        juros_divida = round(min(faturamento * random.uniform(0.01, 0.05), lucro_bruto * 0.65), 2)
+        juros_divida = round(min(faturamento * rng.uniform(0.01, 0.05), lucro_bruto * 0.65), 2)
         custos.append(custo_total)
         folhas.append(folha)
         lucros_brutos.append(lucro_bruto)
@@ -146,31 +146,40 @@ def gerar_indicadores_financeiros(capital, perfil, estagio, cenario):
     return faturamentos, custos, folhas, lucros_brutos, juros, lucros_liquidos, receita_por_funcionario
 
 
-def gerar_empresa_matriz(cnpjs_existentes):
-    """Gera uma matriz com dimensões operacionais derivadas da receita."""
-    cnpj = gerar_cnpj_ficticio()
-    while cnpj in cnpjs_existentes:
-        cnpj = gerar_cnpj_ficticio()
-    cnpjs_existentes.add(cnpj)
+def _raiz_cnpj(cnpj):
+    return "".join(filter(str.isdigit, cnpj))[:8]
 
-    atividade = random.choice(ATIVIDADES)
+
+def gerar_empresa_matriz(cnpjs_existentes, *, rng=random, raizes_reservadas=None):
+    """Gera uma matriz com dimensões operacionais derivadas da receita."""
+    if raizes_reservadas is None:
+        raizes_reservadas = {_raiz_cnpj(cnpj) for cnpj in cnpjs_existentes}
+    cnpj = gerar_cnpj_ficticio(rng=rng)
+    raiz = _raiz_cnpj(cnpj)
+    while raiz in raizes_reservadas:
+        cnpj = gerar_cnpj_ficticio(rng=rng)
+        raiz = _raiz_cnpj(cnpj)
+    cnpjs_existentes.add(cnpj)
+    raizes_reservadas.add(raiz)
+
+    atividade = rng.choice(ATIVIDADES)
     perfil = PERFIS_ATIVIDADE[atividade]
-    ano_fundacao = random.randint(1970, ANO_REFERENCIA - 2)
+    ano_fundacao = rng.randint(1970, ANO_REFERENCIA - 2)
     idade = ANO_REFERENCIA - ano_fundacao
     estagio = definir_estagio(idade)
-    cenario = definir_cenario(idade)
-    capital = round(random.uniform(50_000, 8_000_000), 2)
+    cenario = definir_cenario(idade, rng=rng)
+    capital = round(rng.uniform(50_000, 8_000_000), 2)
     faturamentos, custos, folhas, lucros_brutos, juros, lucros_liquidos, receita_por_funcionario = gerar_indicadores_financeiros(
-        capital, perfil, estagio, cenario
+        capital, perfil, estagio, cenario, rng=rng
     )
     total_funcionarios = max(1, round(faturamentos[-1] / receita_por_funcionario))
-    funcionarios_clt = round(total_funcionarios * random.uniform(*perfil["clt"]))
+    funcionarios_clt = round(total_funcionarios * rng.uniform(*perfil["clt"]))
 
     empresa = {
         "CNPJ": cnpj,
-        "CNPJ8": "".join(filter(str.isdigit, cnpj))[:8],
+        "CNPJ8": raiz,
         "CNPJ_Matriz": cnpj,
-        "Razao_Social": gerar_razao_social(atividade),
+        "Razao_Social": gerar_razao_social(atividade, rng=rng),
         "Atividade_Economica": atividade,
         "Ano_Fundacao": ano_fundacao,
         "Idade_Empresa": idade,
@@ -183,7 +192,7 @@ def gerar_empresa_matriz(cnpjs_existentes):
         "Num_Func_CLT": funcionarios_clt,
         "Num_Func_PJ": total_funcionarios - funcionarios_clt,
         "Num_Total_Func": total_funcionarios,
-        "Processos_Trabalhistas": round(total_funcionarios * random.uniform(0.0, 0.12)),
+        "Processos_Trabalhistas": round(total_funcionarios * rng.uniform(0.0, 0.12)),
     }
     for ano, faturamento, custo, folha, lucro_bruto, juros_divida, lucro_liquido in zip(
         range(2022, 2027), faturamentos, custos, folhas, lucros_brutos, juros, lucros_liquidos
@@ -197,7 +206,7 @@ def gerar_empresa_matriz(cnpjs_existentes):
     return empresa
 
 
-def gerar_filiais(matriz):
+def gerar_filiais(matriz, *, rng=random):
     """Gera de uma a três filiais, sempre menores que sua matriz."""
     campos_monetarios = [
         "Capital_Social",
@@ -208,8 +217,8 @@ def gerar_filiais(matriz):
         ],
     ]
     filiais = []
-    for numero_filial in range(2, random.randint(2, 4) + 1):
-        fator = random.uniform(0.10, 0.40)
+    for numero_filial in range(2, rng.randint(2, 4) + 1):
+        fator = rng.uniform(0.10, 0.40)
         total_funcionarios = max(1, round(matriz["Num_Total_Func"] * fator))
         funcionarios_clt = min(total_funcionarios, round(matriz["Num_Func_CLT"] * fator))
         filial = {
@@ -235,18 +244,28 @@ def gerar_filiais(matriz):
     return filiais
 
 
-def gerar_tabela_empresas(qtd=300, percentual_matrizes_grandes_com_filiais=0.50):
+def gerar_tabela_empresas(
+    qtd=300,
+    percentual_matrizes_grandes_com_filiais=0.50,
+    *,
+    rng=random,
+    cnpjs_reservados=(),
+):
     """Gera matrizes e filiais conforme o percentual informado."""
     if qtd <= 0:
         raise ValueError("A quantidade de empresas deve ser positiva.")
     if not 0 <= percentual_matrizes_grandes_com_filiais <= 1:
         raise ValueError("O percentual de matrizes com filiais deve estar entre 0 e 1.")
-    cnpjs_existentes = set()
-    matrizes = [gerar_empresa_matriz(cnpjs_existentes) for _ in range(qtd)]
+    cnpjs_existentes = set(cnpjs_reservados)
+    raizes_reservadas = {_raiz_cnpj(cnpj) for cnpj in cnpjs_existentes}
+    matrizes = [
+        gerar_empresa_matriz(cnpjs_existentes, rng=rng, raizes_reservadas=raizes_reservadas)
+        for _ in range(qtd)
+    ]
     matrizes_grandes = [matriz for matriz in matrizes if matriz["Porte_Empresa"] == "Grande"]
     qtd_selecionadas = round(len(matrizes_grandes) * percentual_matrizes_grandes_com_filiais)
-    selecionadas = random.sample(matrizes_grandes, qtd_selecionadas)
-    filiais = [filial for matriz in selecionadas for filial in gerar_filiais(matriz)]
+    selecionadas = rng.sample(matrizes_grandes, qtd_selecionadas)
+    filiais = [filial for matriz in selecionadas for filial in gerar_filiais(matriz, rng=rng)]
     return pd.DataFrame([*matrizes, *filiais])
 
 

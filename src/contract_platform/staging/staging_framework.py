@@ -9,6 +9,7 @@ import pandas as pd
 import pyarrow.parquet as pq
 
 from ..config import TIMEZONE
+from ..contracts import SNAPSHOT_ID_PATTERN
 
 CONTRACT_VERSION = "1.0"
 LINEAGE_COLUMNS = ["source_file", "source_row_number", "load_date", "batch_id"]
@@ -27,8 +28,8 @@ def localizar_arquivo_versionado(raw_dir, padrao, descricao):
 
 
 def extrair_identificador_lote(arquivo_origem):
-    """Extrai ``YYYYMMDD_HHMMSS`` de um arquivo RAW versionado."""
-    correspondencia = re.search(r"_(\d{8}_\d{6})\.csv$", Path(arquivo_origem).name)
+    """Extrai o identificador de snapshot de um arquivo RAW versionado."""
+    correspondencia = re.search(rf"_({SNAPSHOT_ID_PATTERN})\.csv$", Path(arquivo_origem).name)
     if not correspondencia:
         raise SchemaContractError(
             f"Não foi possível extrair o identificador de lote de {Path(arquivo_origem).name}."

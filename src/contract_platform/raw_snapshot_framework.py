@@ -6,6 +6,7 @@ import hashlib
 import json
 from datetime import date, datetime
 from pathlib import Path
+from secrets import token_hex
 
 import pandas as pd
 
@@ -21,7 +22,8 @@ def novo_snapshot_id(valor=None):
     """Normaliza ou cria um identificador temporal de snapshot."""
     if valor:
         return str(valor)
-    return datetime.now(TIMEZONE).strftime("%Y%m%d_%H%M%S")
+    instante = datetime.now(TIMEZONE).strftime("%Y%m%d_%H%M%S")
+    return f"{instante}_{token_hex(8)}"
 
 
 def diretorio_snapshot(raw_dir, scenario_id, snapshot_id):
@@ -53,9 +55,10 @@ def gravar_snapshot(
 ):
     """Materializa fontes completas e o manifesto imutável de um snapshot."""
     snapshot_dir = diretorio_snapshot(raw_dir, scenario_id, snapshot_id)
-    if snapshot_dir.exists():
-        raise RawSnapshotError(f"O snapshot já existe e não pode ser sobrescrito: {snapshot_dir}.")
-    snapshot_dir.mkdir(parents=True)
+    try:
+        snapshot_dir.mkdir(parents=True)
+    except FileExistsError as erro:
+        raise RawSnapshotError(f"O snapshot já existe e não pode ser sobrescrito: {snapshot_dir}.") from erro
 
     arquivos = {}
     for nome, padrao in SOURCE_FILENAMES.items():

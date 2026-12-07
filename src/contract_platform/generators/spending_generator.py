@@ -8,6 +8,7 @@ import pandas as pd
 from dateutil.relativedelta import relativedelta
 
 from ..config import TIMEZONE, data_paths
+from ..contracts import SNAPSHOT_ID_PATTERN
 
 MODELOS_PAGAMENTO = ("Mensal variável", "One-shot", "Concentrado")
 PESOS_MODELOS = (0.75, 0.10, 0.15)
@@ -25,15 +26,15 @@ CENTROS_CUSTO_POR_CATEGORIA = {
 
 def data_arquivo_versionado(caminho):
     """Extrai a data YYYYMMDD de um arquivo versionado."""
-    correspondencia = re.search(r"_(\d{8})(?:_\d{6})?\.csv$", caminho.name)
+    correspondencia = re.search(rf"_({SNAPSHOT_ID_PATTERN}|\d{{8}})\.csv$", caminho.name)
     if not correspondencia:
         raise ValueError(f"Nome de arquivo sem data de versão: {caminho.name}")
-    return date.fromisoformat(correspondencia.group(1))
+    return date.fromisoformat(correspondencia.group(1).split("_", 1)[0])
 
 
 def identificador_arquivo_versionado(caminho):
-    """Extrai o identificador de lote YYYYMMDD ou YYYYMMDD_HHMMSS."""
-    correspondencia = re.search(r"_(\d{8}(?:_\d{6})?)\.csv$", caminho.name)
+    """Extrai o identificador de snapshot ou a data de um lote legado."""
+    correspondencia = re.search(rf"_({SNAPSHOT_ID_PATTERN}|\d{{8}})\.csv$", caminho.name)
     if not correspondencia:
         raise ValueError(f"Nome de arquivo sem identificador de versão: {caminho.name}")
     return correspondencia.group(1)
