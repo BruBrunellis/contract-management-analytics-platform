@@ -1,11 +1,10 @@
 import random
 
-from conftest import load_module
+from contract_platform.generators import company_generator as generator
 
 
 def test_empresas_possuem_relacoes_financeiras_e_hierarquicas_coerentes():
     random.seed(42)
-    generator = load_module("company_generator.py")
     empresas = generator.gerar_tabela_empresas(qtd=40)
     matrizes = empresas[empresas["Hierarquia"].eq("Matriz")].set_index("CNPJ")
     filiais = empresas[empresas["Hierarquia"].eq("Filial")].join(

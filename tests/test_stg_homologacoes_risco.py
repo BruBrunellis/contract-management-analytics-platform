@@ -2,7 +2,8 @@ from datetime import date
 
 import pandas as pd
 import pyarrow.parquet as pq
-from conftest import load_staging_module
+
+from contract_platform.staging import stg_homologacoes_risco as staging
 
 
 def criar_homologacoes_risco():
@@ -32,7 +33,6 @@ def criar_homologacoes_risco():
 def test_staging_homologacoes_risco_padroniza_linhagem_e_score(tmp_path):
     origem = tmp_path / "homologacoes_risco_20260730_120000.csv"
     criar_homologacoes_risco().to_csv(origem, index=False, encoding="utf-8-sig")
-    staging = load_staging_module("stg_homologacoes_risco.py")
 
     preparado = staging.preparar_dataframe(origem, date(2026, 7, 30))
     erros = staging.validar_homologacoes_risco(preparado, date(2026, 7, 30))
@@ -53,7 +53,6 @@ def test_staging_homologacoes_risco_separa_cnpj_e_combinacao_invalidos(tmp_path)
     homologacoes.loc[1, "Status_Homologacao"] = "Negada"
     homologacoes.loc[1, "Risco_Final"] = "Alto"
     homologacoes.to_csv(origem, index=False, encoding="utf-8-sig")
-    staging = load_staging_module("stg_homologacoes_risco.py")
 
     resultado = staging.executar_staging(
         origem,
@@ -77,7 +76,6 @@ def test_staging_homologacoes_risco_marca_id_duplicado(tmp_path):
     homologacoes = criar_homologacoes_risco()
     homologacoes.loc[1] = homologacoes.loc[0]
     homologacoes.to_csv(origem, index=False, encoding="utf-8-sig")
-    staging = load_staging_module("stg_homologacoes_risco.py")
 
     erros = staging.validar_homologacoes_risco(
         staging.preparar_dataframe(origem, date(2026, 7, 30)),

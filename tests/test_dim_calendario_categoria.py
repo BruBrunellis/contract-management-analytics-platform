@@ -1,7 +1,8 @@
 from datetime import date
 
 import pandas as pd
-from conftest import load_curated_module
+
+from contract_platform.curated import dim_calendario_categoria as curated
 
 LOTE = "20260730_120000"
 
@@ -44,7 +45,6 @@ def criar_stagings(tmp_path):
 
 
 def test_dim_calendar_cobre_datas_e_tem_chaves_unicas(tmp_path):
-    curated = load_curated_module("dim_calendario_categoria.py")
     resultado = curated.executar_publicacao(LOTE, criar_stagings(tmp_path), tmp_path / "curated")
     calendario = pd.read_parquet(resultado["arquivo_dim_calendar"])
 
@@ -58,7 +58,6 @@ def test_dim_calendar_cobre_datas_e_tem_chaves_unicas(tmp_path):
 
 
 def test_dim_category_unifica_codigos_e_aplica_tres_niveis(tmp_path):
-    curated = load_curated_module("dim_calendario_categoria.py")
     fontes = curated.carregar_fontes(LOTE, criar_stagings(tmp_path))
     fontes["stg_pagamentos"].loc[1] = [date(2026, 3, 16), date(2026, 7, 30), "categoria_nova"]
 

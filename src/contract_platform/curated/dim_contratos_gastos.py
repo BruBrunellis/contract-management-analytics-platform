@@ -5,10 +5,8 @@ from pathlib import Path
 
 import pandas as pd
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-STAGING_DIR = PROJECT_ROOT / "1.data" / "2.staging"
-CURATED_DIR = PROJECT_ROOT / "1.data" / "3.curated"
-EXCEPTIONS_DIR = CURATED_DIR / "exceptions"
+from ..config import data_paths
+from ..contracts import nome_artefato_curated
 
 COLUNAS_CONTRATOS = [
     "contract_id",
@@ -56,8 +54,12 @@ def localizar_arquivo(tabela, identificador_lote, diretorio):
     return arquivo
 
 
-def carregar_fontes(identificador_lote, staging_dir=STAGING_DIR, curated_dir=CURATED_DIR):
+def carregar_fontes(identificador_lote, staging_dir=None, curated_dir=None):
     """Carrega fontes normalizadas e dimensões necessárias para resolver as chaves."""
+    if staging_dir is None:
+        staging_dir = data_paths().staging
+    if curated_dir is None:
+        curated_dir = data_paths().curated
     arquivos = {
         "contratos": (localizar_arquivo("stg_contratos", identificador_lote, staging_dir), COLUNAS_CONTRATOS),
         "pagamentos": (localizar_arquivo("stg_pagamentos", identificador_lote, staging_dir), COLUNAS_PAGAMENTOS),
@@ -280,11 +282,17 @@ def construir_reconciliacao(pagamentos, fato, excecoes):
 
 def executar_publicacao(
     identificador_lote,
-    staging_dir=STAGING_DIR,
-    curated_dir=CURATED_DIR,
-    exceptions_dir=EXCEPTIONS_DIR,
+    staging_dir=None,
+    curated_dir=None,
+    exceptions_dir=None,
 ):
     """Publica contrato e gastos para o mesmo lote das dimensões de referência."""
+    if staging_dir is None:
+        staging_dir = data_paths().staging
+    if curated_dir is None:
+        curated_dir = data_paths().curated
+    if exceptions_dir is None:
+        exceptions_dir = data_paths().curated_exceptions
     fontes = carregar_fontes(identificador_lote, staging_dir, curated_dir)
     dim_contract, excecoes_contratos = construir_dim_contract(fontes)
     fact_spending, excecoes_pagamentos = construir_fact_spending(fontes, dim_contract)
@@ -296,8 +304,8 @@ def executar_publicacao(
     exceptions_dir = Path(exceptions_dir)
     curated_dir.mkdir(parents=True, exist_ok=True)
     exceptions_dir.mkdir(parents=True, exist_ok=True)
-    arquivo_contratos = curated_dir / f"dim_contract_{identificador_lote}.parquet"
-    arquivo_gastos = curated_dir / f"fact_spending_{identificador_lote}.parquet"
+    arquivo_contratos = curated_dir / nome_artefato_curated("dim_contract", identificador_lote)
+    arquivo_gastos = curated_dir / nome_artefato_curated("fact_spending", identificador_lote)
     arquivo_excecoes_contratos = exceptions_dir / f"dim_contract_resolution_exceptions_{identificador_lote}.parquet"
     arquivo_excecoes_pagamentos = exceptions_dir / f"fact_spending_exceptions_{identificador_lote}.parquet"
     dim_contract.to_parquet(arquivo_contratos, index=False)

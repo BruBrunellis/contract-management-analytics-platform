@@ -6,10 +6,8 @@ from pathlib import Path
 
 import pandas as pd
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-STAGING_DIR = PROJECT_ROOT / "1.data" / "2.staging"
-CURATED_DIR = PROJECT_ROOT / "1.data" / "3.curated"
-EXCEPTIONS_DIR = CURATED_DIR / "exceptions"
+from ..config import data_paths
+from ..contracts import nome_artefato_curated
 
 COLUNAS_LINHAGEM = ["source_file", "source_row_number", "load_date"]
 ANOS_FINANCEIROS = range(2022, 2027)
@@ -110,8 +108,14 @@ def localizar_arquivo(tabela, identificador_lote, diretorio):
     return arquivo
 
 
-def carregar_fontes(identificador_lote, staging_dir=STAGING_DIR, curated_dir=CURATED_DIR, exceptions_dir=EXCEPTIONS_DIR):
+def carregar_fontes(identificador_lote, staging_dir=None, curated_dir=None, exceptions_dir=None):
     """Carrega as fontes necessárias para conciliar o lote completo."""
+    if staging_dir is None:
+        staging_dir = data_paths().staging
+    if curated_dir is None:
+        curated_dir = data_paths().curated
+    if exceptions_dir is None:
+        exceptions_dir = data_paths().curated_exceptions
     fontes = {}
     for tabela, colunas in COLUNAS_STAGING.items():
         fontes[tabela] = pd.read_parquet(localizar_arquivo(tabela, identificador_lote, staging_dir), columns=colunas)
@@ -323,14 +327,20 @@ def construir_indice_excecoes(fontes, identificador_lote):
 
 def executar_reconciliacoes(
     identificador_lote,
-    staging_dir=STAGING_DIR,
-    curated_dir=CURATED_DIR,
-    exceptions_dir=EXCEPTIONS_DIR,
+    staging_dir=None,
+    curated_dir=None,
+    exceptions_dir=None,
     min_match_rate=0.95,
     financial_tolerance=Decimal("0.00"),
     pipeline_run_id=None,
 ):
     """Publica relatório e índice de exceções e devolve o resultado do quality gate."""
+    if staging_dir is None:
+        staging_dir = data_paths().staging
+    if curated_dir is None:
+        curated_dir = data_paths().curated
+    if exceptions_dir is None:
+        exceptions_dir = data_paths().curated_exceptions
     limiares = QualityThresholds(float(min_match_rate), Decimal(str(financial_tolerance)))
     fontes = carregar_fontes(identificador_lote, staging_dir, curated_dir, exceptions_dir)
     relatorio = aplicar_limiares(construir_reconciliacoes(fontes), limiares)
@@ -341,8 +351,8 @@ def executar_reconciliacoes(
 
     curated_dir = Path(curated_dir)
     curated_dir.mkdir(parents=True, exist_ok=True)
-    arquivo_relatorio = curated_dir / f"curated_reconciliation_report_{identificador_lote}.parquet"
-    arquivo_indice = curated_dir / f"curated_exception_index_{identificador_lote}.parquet"
+    arquivo_relatorio = curated_dir / nome_artefato_curated("quality_reconciliation", identificador_lote)
+    arquivo_indice = curated_dir / nome_artefato_curated("quality_exceptions", identificador_lote)
     relatorio.to_parquet(arquivo_relatorio, index=False)
     indice_excecoes.to_parquet(arquivo_indice, index=False)
     entidades_reprovadas = relatorio.loc[relatorio["status"].eq("failed"), "entity"].tolist()

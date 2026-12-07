@@ -1,0 +1,1 @@
+"""Camada staging da plataforma."""

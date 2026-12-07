@@ -1,4 +1,6 @@
-import importlib.util
+import os
+import shutil
+import subprocess
 import sys
 from datetime import date
 from pathlib import Path
@@ -6,24 +8,13 @@ from pathlib import Path
 import pandas as pd
 from conftest import PROJECT_ROOT
 
-SCRIPT_DIR = PROJECT_ROOT / "2.src"
-
-
-def carregar_script(nome):
-    if str(SCRIPT_DIR) not in sys.path:
-        sys.path.insert(0, str(SCRIPT_DIR))
-    caminho = SCRIPT_DIR / nome
-    spec = importlib.util.spec_from_file_location(caminho.stem, caminho)
-    modulo = importlib.util.module_from_spec(spec)
-    sys.modules[caminho.stem] = modulo
-    spec.loader.exec_module(modulo)
-    return modulo
+from contract_platform import generate_raw as generate
+from contract_platform import run_etl as etl
+from contract_platform import update_raw as update
+from contract_platform.config import DATA_DIR_ENV
 
 
 def test_snapshot_inicial_atualizacao_e_etl_por_manifesto(tmp_path):
-    generate = carregar_script("generate_raw.py")
-    update = carregar_script("update_raw.py")
-    etl = carregar_script("run_etl.py")
     raw_dir = tmp_path / "raw"
     data_dir = tmp_path / "data"
     inicial = generate.gerar_snapshot_inicial(
@@ -71,3 +62,31 @@ def test_snapshot_inicial_atualizacao_e_etl_por_manifesto(tmp_path):
     assert manifesto_etl["staging"]["contratos"]["source_snapshot_id"] == "20260930_120000"
     assert manifesto_etl["curated"]["contratos_gastos"]["pipeline_run_id"] == "etl_teste"
     assert manifesto_etl["curated"]["quality"]["pipeline_run_id"] == "etl_teste"
+
+
+def test_entrada_legada_usa_raiz_do_checkout_fora_do_diretorio_corrente(tmp_path):
+    checkout = tmp_path / "checkout"
+    shutil.copytree(PROJECT_ROOT / "2.src", checkout / "2.src")
+    shutil.copytree(PROJECT_ROOT / "src" / "contract_platform", checkout / "src" / "contract_platform")
+    env = os.environ.copy()
+    env.pop(DATA_DIR_ENV, None)
+    env["PYTHONIOENCODING"] = "utf-8"
+    resultado = subprocess.run(
+        [
+            sys.executable,
+            str(checkout / "2.src" / "generate_raw.py"),
+            "--scenario-id", "cenario_legado",
+            "--qtd-empresas", "20",
+            "--seed", "42",
+            "--data-referencia", "2026-07-30",
+        ],
+        cwd=tmp_path,
+        env=env,
+        check=True,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    manifesto = Path(resultado.stdout.removeprefix("Manifesto RAW: ").strip())
+    assert manifesto.is_file()
+    assert manifesto.parent.parent == checkout / "1.data" / "1.raw" / "cenario_legado"

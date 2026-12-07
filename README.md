@@ -17,11 +17,12 @@ Plataforma de dados fictícios para análise de contratos, fornecedores, riscos,
   2.staging/   # Arquivos Parquet padronizados e exceções de qualidade
   3.curated/   # Modelo dimensional, reconciliações e exceções por execução
   4.analytics/ # Bancos DuckDB por execução
-2.src/
-  1.generator/ # Geradores das fontes primárias
-  2.etl/       # Transformações da camada staging
-  3.curated/   # Publicações do modelo dimensional
-  4.analytics/ # Build do DuckDB, views e consultas SQL
+src/contract_platform/
+  generators/  # Geradores das fontes primárias
+  staging/     # Transformações da camada staging
+  curated/     # Publicações do modelo dimensional
+  analytics/   # Build do DuckDB, views e consultas SQL
+2.src/         # Entradas legadas para execução a partir do checkout
 3.dashboard/   # Relatório e modelo Power BI versionados
 tests/         # Testes automatizados
 docs/          # Project Charter e documentação complementar
@@ -54,14 +55,16 @@ Todos os dados são fictícios. Os arquivos CSV e Parquet gerados são ignorados
 
 ## Execução local
 
-Use Python 3.12 ou superior disponível como `python`. Execute os blocos a
-seguir no PowerShell, a partir da raiz do projeto.
+A plataforma suporta CPython 3.12 a 3.15 em Windows e Linux. Instale o
+[uv](https://docs.astral.sh/uv/getting-started/installation/) e execute os blocos
+a seguir no PowerShell, a partir da raiz do projeto. A CI usa uv 0.13.12.
 
 ```powershell
-python -m venv .venv
-$python = '.\.venv\Scripts\python.exe'
-& $python -m pip install -r requirements.txt
+uv sync --locked --no-dev
+$python = (Resolve-Path .\.venv\Scripts\python.exe).Path
 ```
+
+No Linux, o interpretador fica em `.venv/bin/python`.
 
 ### Criar um cenário
 
@@ -126,6 +129,46 @@ DuckDB usa o manifesto ETL emitido. Consulte o
 [contrato de atualização de cenários](docs/raw_snapshots.md) para conhecer as
 transições e a unidade de cada parâmetro.
 
+### Usar o pacote instalado
+
+Na raiz do checkout, execute `uv sync --locked --no-dev --no-editable`. Use o
+caminho absoluto do interpretador do ambiente para executar os módulos de
+qualquer diretório. Os argumentos são os mesmos dos scripts do quickstart.
+
+| Script do checkout | Módulo instalado |
+| --- | --- |
+| `generate_raw.py` | `python -m contract_platform.generate_raw` |
+| `update_raw.py` | `python -m contract_platform.update_raw` |
+| `run_etl.py` | `python -m contract_platform.run_etl` |
+| `4.analytics/build_analytics.py` | `python -m contract_platform.analytics.build_analytics` |
+| `run_pipeline.py` | `python -m contract_platform.run_pipeline` |
+
+Use `CONTRACT_PLATFORM_DATA_DIR` com um caminho absoluto para escolher a
+raiz de dados. Por padrão, os scripts legados usam `1.data` no checkout e
+os módulos instalados usam `.contract-platform` no diretório do usuário.
+O snapshot filho usa a raiz do manifesto RAW pai. O DuckDB usa a raiz do
+lote curated ou o caminho informado em `--database`.
+
+### Instalar com pip
+
+Gere a lista de execução com versões e hashes do `uv.lock`. Com um ambiente
+virtual ativo, instale as dependências exportadas e o pacote.
+
+```powershell
+uv export --locked --no-dev --no-emit-project --format requirements.txt -o requirements.txt
+python -m pip install --require-hashes -r requirements.txt
+python -m pip install --no-deps .
+```
+
+Para incluir as ferramentas de desenvolvimento, exporte e instale
+`requirements-dev.txt` com os comandos abaixo e instale o pacote com
+`python -m pip install --no-deps -e .`.
+
+```powershell
+uv export --locked --no-emit-project --format requirements.txt -o requirements-dev.txt
+python -m pip install --require-hashes -r requirements-dev.txt
+```
+
 ### Dashboard executivo
 
 O dashboard local é criado no Power BI Desktop a partir das views analíticas do
@@ -137,13 +180,18 @@ o projeto PBIP.
 
 ## Qualidade e CI
 
-Instale as dependências de desenvolvimento no ambiente do quickstart.
+Instale as dependências de desenvolvimento e execute as verificações.
 
 ```powershell
-& $python -m pip install -r requirements-dev.txt
-& .\.venv\Scripts\ruff.exe check .
-& $python -m pytest
+uv lock --check
+uv sync --locked
+uv run --locked ruff check .
+uv run --locked pytest
 ```
+
+As dependências diretas ficam no `pyproject.toml`. Ao alterá-las, execute
+`uv lock` e versione o `uv.lock` junto com a mudança. O Dependabot acompanha o
+manifesto e o lock. Os arquivos de requisitos para pip são exportações locais.
 
 No Windows, o `pytest` cria um diretório temporário exclusivo para cada
 execução em `.pytest_tmp` e o remove ao finalizar a sessão. Dessa forma, não
@@ -151,7 +199,10 @@ reutiliza nem tenta apagar uma pasta que possa estar bloqueada por outro
 processo. O cache persistente do pytest fica desabilitado para evitar bloqueios
 de `.pytest_cache`.
 
-O GitHub Actions executa essas mesmas validações em pushes e pull requests para `main`.
+Em pushes e pull requests para `main`, o GitHub Actions roda essas verificações
+no Windows e no Linux, com Python 3.12, 3.13, 3.14 e 3.15. Em cada combinação,
+também instala a wheel em um ambiente limpo e executa o quickstart até consultar
+o DuckDB fora do checkout.
 
 ## Regras relevantes
 
@@ -167,6 +218,5 @@ O GitHub Actions executa essas mesmas validações em pushes e pull requests par
 
 1. Publicar o dashboard no Power BI Service e definir sua estratégia de acesso.
 2. Configurar gateway e atualização agendada quando houver uma fonte de dados persistente.
-3. Centralizar utilitários compartilhados de arquivos versionados e parâmetros de execução quando a estrutura de código migrar para um pacote `src/`.
 
 Consulte o [Project Charter](docs/Contract_Management_Analytics_Project_Charter.docx) para o planejamento detalhado.

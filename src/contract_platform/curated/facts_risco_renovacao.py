@@ -4,10 +4,8 @@ from pathlib import Path
 
 import pandas as pd
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-STAGING_DIR = PROJECT_ROOT / "1.data" / "2.staging"
-CURATED_DIR = PROJECT_ROOT / "1.data" / "3.curated"
-EXCEPTIONS_DIR = CURATED_DIR / "exceptions"
+from ..config import data_paths
+from ..contracts import nome_artefato_curated
 
 COLUNAS_RISCO = [
     "risk_assessment_id",
@@ -62,8 +60,12 @@ def localizar_arquivo(tabela, identificador_lote, diretorio):
     return arquivo
 
 
-def carregar_fontes(identificador_lote, staging_dir=STAGING_DIR, curated_dir=CURATED_DIR):
+def carregar_fontes(identificador_lote, staging_dir=None, curated_dir=None):
     """Carrega as fontes e dimensões necessárias para resolver os fatos do lote."""
+    if staging_dir is None:
+        staging_dir = data_paths().staging
+    if curated_dir is None:
+        curated_dir = data_paths().curated
     arquivos = {
         "riscos": (
             localizar_arquivo("stg_homologacoes_risco", identificador_lote, staging_dir),
@@ -259,11 +261,17 @@ def construir_cobertura(origem, fato, excecoes):
 
 def executar_publicacao(
     identificador_lote,
-    staging_dir=STAGING_DIR,
-    curated_dir=CURATED_DIR,
-    exceptions_dir=EXCEPTIONS_DIR,
+    staging_dir=None,
+    curated_dir=None,
+    exceptions_dir=None,
 ):
     """Publica fatos de risco e renovação para o mesmo lote das dimensões de referência."""
+    if staging_dir is None:
+        staging_dir = data_paths().staging
+    if curated_dir is None:
+        curated_dir = data_paths().curated
+    if exceptions_dir is None:
+        exceptions_dir = data_paths().curated_exceptions
     fontes = carregar_fontes(identificador_lote, staging_dir, curated_dir)
     fact_rfi, excecoes_rfi = construir_fact_rfi(fontes)
     fact_renewal, excecoes_renovacao = construir_fact_renewal(fontes)
@@ -276,8 +284,8 @@ def executar_publicacao(
     exceptions_dir = Path(exceptions_dir)
     curated_dir.mkdir(parents=True, exist_ok=True)
     exceptions_dir.mkdir(parents=True, exist_ok=True)
-    arquivo_rfi = curated_dir / f"fact_rfi_{identificador_lote}.parquet"
-    arquivo_renovacao = curated_dir / f"fact_renewal_{identificador_lote}.parquet"
+    arquivo_rfi = curated_dir / nome_artefato_curated("fact_rfi", identificador_lote)
+    arquivo_renovacao = curated_dir / nome_artefato_curated("fact_renewal", identificador_lote)
     arquivo_excecoes_rfi = exceptions_dir / f"fact_rfi_exceptions_{identificador_lote}.parquet"
     arquivo_excecoes_renovacao = exceptions_dir / f"fact_renewal_exceptions_{identificador_lote}.parquet"
     fact_rfi.to_parquet(arquivo_rfi, index=False)

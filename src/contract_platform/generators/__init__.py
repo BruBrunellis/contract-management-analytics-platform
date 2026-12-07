@@ -1,0 +1,1 @@
+"""Camada generators da plataforma."""

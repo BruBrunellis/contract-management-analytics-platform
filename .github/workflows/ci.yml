@@ -6,11 +6,17 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
-  test:
+  python_tests:
+    name: test (${{ matrix.os }}, ${{ matrix.python-version }})
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
+        python-version: ["3.12", "3.13", "3.14", "3.15"]
     runs-on: ${{ matrix.os }}
 
     steps:
@@ -20,15 +26,67 @@ jobs:
       - name: Configure Python
         uses: actions/setup-python@v7
         with:
-          python-version: "3.12"
+          python-version: ${{ matrix.python-version }}
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.12"
+          require-checksums: true
+          enable-cache: true
+
+      - name: Check dependency lock
+        run: uv lock --check
 
       - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements-dev.txt
+        run: uv sync --locked --python "${{ matrix.python-version }}"
 
       - name: Lint
-        run: ruff check .
+        run: uv run --locked ruff check .
 
       - name: Run tests
-        run: pytest
+        run: uv run --locked pytest
+
+      - name: Install and test the wheel outside the checkout
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $artifacts = Join-Path $env:RUNNER_TEMP "contract-platform-wheel"
+          $requirements = Join-Path $artifacts "requirements.txt"
+          $environment = Join-Path $env:RUNNER_TEMP "contract-platform-venv"
+          $smoke = (Resolve-Path tests/installed_wheel_smoke.py).Path
+
+          uv build --wheel --no-sources --python "${{ matrix.python-version }}" --out-dir $artifacts
+          uv export --quiet --locked --no-dev --no-emit-project --format requirements.txt --output-file $requirements
+          python -m venv $environment
+
+          $wheel = Get-ChildItem -LiteralPath $artifacts -Filter "*.whl"
+          $python = Join-Path $environment ($IsWindows ? "Scripts/python.exe" : "bin/python")
+          & $python -m pip install --require-hashes -r $requirements
+          & $python -m pip install --no-deps $wheel.FullName
+          & $python -m pip check
+
+          Push-Location $env:RUNNER_TEMP
+          try {
+            & $python -I $smoke
+          } finally {
+            Pop-Location
+          }
+
+  # Keep the required check names on main stable as the Python matrix changes.
+  test:
+    name: test (${{ matrix.os }})
+    needs: python_tests
+    if: ${{ always() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require the full Python matrix to pass
+        env:
+          PYTHON_MATRIX_RESULT: ${{ needs.python_tests.result }}
+        run: |
+          printf 'Python matrix result: %s\n' "$PYTHON_MATRIX_RESULT"
+          test "$PYTHON_MATRIX_RESULT" = success

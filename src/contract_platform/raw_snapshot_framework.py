@@ -6,19 +6,11 @@ import hashlib
 import json
 from datetime import date, datetime
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
 import pandas as pd
 
-TIMEZONE = ZoneInfo("America/Sao_Paulo")
-MANIFEST_VERSION = "1.0"
-SOURCE_FILENAMES = {
-    "empresas": "empresas_{snapshot_id}.csv",
-    "homologacoes_risco": "homologacoes_risco_{snapshot_id}.csv",
-    "contratos": "contratos_ficticios_{snapshot_id}.csv",
-    "aditamentos": "aditamentos_{snapshot_id}.csv",
-    "pagamentos": "spending_ficticio_{snapshot_id}.csv",
-}
+from .config import TIMEZONE
+from .contracts import MANIFEST_VERSION, RAW_MANIFEST_FILENAME, SOURCE_FILENAMES
 
 
 class RawSnapshotError(ValueError):
@@ -88,7 +80,7 @@ def gravar_snapshot(
         "parameters": parametros or {},
         "sources": arquivos,
     }
-    arquivo_manifesto = snapshot_dir / "raw_manifest.json"
+    arquivo_manifesto = snapshot_dir / RAW_MANIFEST_FILENAME
     arquivo_manifesto.write_text(json.dumps(manifesto, ensure_ascii=False, indent=2), encoding="utf-8")
     return arquivo_manifesto, manifesto
 

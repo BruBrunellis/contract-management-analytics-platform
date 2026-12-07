@@ -7,6 +7,12 @@ __pycache__/
 .ruff_cache/
 .coverage
 htmlcov/
+/build/
+/dist/
+*.egg-info/
+# Exportações locais do uv.lock para pip
+/requirements.txt
+/requirements-dev.txt
 
 # Arquivos locais
 .env
