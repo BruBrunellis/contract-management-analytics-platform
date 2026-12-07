@@ -40,11 +40,13 @@ Consulte o [quickstart](../README.md#execução-local) e os
 
 ## Comportamento atual do atualizador
 
-- `probabilidade_novos_fornecedores` é uma fração de volume aplicada ao total
-  de linhas de empresas do pai, incluindo filiais. O resultado arredondado
-  determina quantas matrizes são geradas. A atualização chama o gerador de
-  filiais para cada nova matriz. Sua configuração de percentual de matrizes
-  grandes com filiais ainda não é aplicada nesse caminho.
+- `probabilidade_novos_fornecedores` determina quantas matrizes novas entram,
+  com base nas matrizes distintas do pai. Use
+  `--percentual-matrizes-grandes-com-filiais` para controlar a fração de
+  novas matrizes grandes que recebem filiais.
+- Cada atualização usa seu próprio estado aleatório e grava a seed efetiva
+  em `parameters.seed` no manifesto. Use essa seed em `--seed` para repetir
+  os sorteios com o mesmo snapshot pai e os mesmos parâmetros.
 - `probabilidade_novos_contratos` controla um sorteio para o lote de empresas
   novas. O gerador avalia os fornecedores do lote. A geração inicial usa
   `--qtd-empresas` como quantidade de matrizes e seleciona filiais adicionais.

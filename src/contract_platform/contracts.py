@@ -4,6 +4,7 @@ RAW_MANIFEST_FILENAME = "raw_manifest.json"
 ETL_MANIFEST_FILENAME = "etl_manifest.json"
 
 MANIFEST_VERSION = "1.0"
+SNAPSHOT_ID_PATTERN = r"\d{8}_\d{6}(?:_[0-9a-f]{16})?"
 SOURCE_FILENAMES = {
     "empresas": "empresas_{snapshot_id}.csv",
     "homologacoes_risco": "homologacoes_risco_{snapshot_id}.csv",

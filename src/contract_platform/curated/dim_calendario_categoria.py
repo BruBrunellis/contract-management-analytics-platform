@@ -6,7 +6,7 @@ from pathlib import Path
 import pandas as pd
 
 from ..config import data_paths
-from ..contracts import nome_artefato_curated
+from ..contracts import SNAPSHOT_ID_PATTERN, nome_artefato_curated
 
 COLUNAS_DE_DATA = {
     "stg_contratos": ["validity_start_date", "validity_end_date", "risk_evaluation_date", "load_date"],
@@ -99,7 +99,7 @@ TAXONOMIA_CATEGORIAS = {
 
 
 def extrair_identificador_lote(arquivo_origem):
-    correspondencia = re.search(r"_(\d{8}_\d{6})\.parquet$", Path(arquivo_origem).name)
+    correspondencia = re.search(rf"_({SNAPSHOT_ID_PATTERN})\.parquet$", Path(arquivo_origem).name)
     if not correspondencia:
         raise ValueError(
             f"Não foi possível extrair o identificador de lote de {Path(arquivo_origem).name}."

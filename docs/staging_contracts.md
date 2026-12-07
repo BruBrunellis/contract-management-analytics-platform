@@ -11,7 +11,7 @@ Todos os processos aplicam o mesmo contrato de linhagem:
 | `source_file` | Nome do arquivo RAW consumido. |
 | `source_row_number` | Linha física da fonte CSV, incluindo o cabeçalho. |
 | `load_date` | Data de execução da carga. |
-| `batch_id` | Identificador `YYYYMMDD_HHMMSS` do lote. |
+| `batch_id` | Identificador do snapshot. Os IDs automáticos acrescentam um sufixo aleatório a `YYYYMMDD_HHMMSS`. Os lotes legados usam o formato sem sufixo. |
 
 O arquivo de exceções preserva as colunas transformadas e inclui `validation_errors`. Uma linha pode ter vários erros separados por `;`. Erros estruturais — arquivo ausente, CSV ilegível ou coluna obrigatória ausente — interrompem a execução; erros de conteúdo são isolados por registro.
 

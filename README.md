@@ -31,24 +31,24 @@ docs/          # Project Charter e documentação complementar
 
 | Fonte | Gerador | Saída versionada |
 |---|---|---|
-| Empresas e grupos econômicos | `company_generator.py` | `empresas_YYYYMMDD_HHMMSS.csv` |
-| Homologações e risco | `risk_generator.py` | `homologacoes_risco_YYYYMMDD_HHMMSS.csv` |
+| Empresas e grupos econômicos | `company_generator.py` | `empresas_<snapshot_id>.csv` |
+| Homologações e risco | `risk_generator.py` | `homologacoes_risco_<snapshot_id>.csv` |
 | Contratos e aditamentos | `contract_generator.py` | `contratos_ficticios_*.csv` e `aditamentos_*.csv` |
-| Pagamentos | `spending_generator.py` | `spending_ficticio_YYYYMMDD_HHMMSS.csv` |
-| Empresas tratadas | `stg_empresas.py` | `stg_empresas_YYYYMMDD_HHMMSS.parquet` |
-| Contratos tratados | `stg_contratos.py` | `stg_contratos_YYYYMMDD_HHMMSS.parquet` |
-| Aditamentos tratados | `stg_aditamentos.py` | `stg_aditamentos_YYYYMMDD_HHMMSS.parquet` |
-| Pagamentos tratados | `stg_pagamentos.py` | `stg_pagamentos_YYYYMMDD_HHMMSS.parquet` |
-| Homologações e risco tratados | `stg_homologacoes_risco.py` | `stg_homologacoes_risco_YYYYMMDD_HHMMSS.parquet` |
-| Dimensão de fornecedores | `dim_fornecedores.py` | `dim_supplier_YYYYMMDD_HHMMSS.parquet` |
-| Dimensão de grupos econômicos | `dim_fornecedores.py` | `dim_economic_group_YYYYMMDD_HHMMSS.parquet` |
-| Dimensão de calendário | `dim_calendario_categoria.py` | `dim_calendar_YYYYMMDD_HHMMSS.parquet` |
-| Dimensão de categorias | `dim_calendario_categoria.py` | `dim_category_YYYYMMDD_HHMMSS.parquet` |
-| Dimensão de contratos | `dim_contratos_gastos.py` | `dim_contract_YYYYMMDD_HHMMSS.parquet` |
-| Fato de pagamentos | `dim_contratos_gastos.py` | `fact_spending_YYYYMMDD_HHMMSS.parquet` |
-| Fato de homologação e risco | `facts_risco_renovacao.py` | `fact_rfi_YYYYMMDD_HHMMSS.parquet` |
-| Fato financeiro de fornecedor | `fact_fornecedor_financeiro.py` | `fact_supplier_financial_YYYYMMDD_HHMMSS.parquet` |
-| Fato de renovação e aditamento | `facts_risco_renovacao.py` | `fact_renewal_YYYYMMDD_HHMMSS.parquet` |
+| Pagamentos | `spending_generator.py` | `spending_ficticio_<snapshot_id>.csv` |
+| Empresas tratadas | `stg_empresas.py` | `stg_empresas_<snapshot_id>.parquet` |
+| Contratos tratados | `stg_contratos.py` | `stg_contratos_<snapshot_id>.parquet` |
+| Aditamentos tratados | `stg_aditamentos.py` | `stg_aditamentos_<snapshot_id>.parquet` |
+| Pagamentos tratados | `stg_pagamentos.py` | `stg_pagamentos_<snapshot_id>.parquet` |
+| Homologações e risco tratados | `stg_homologacoes_risco.py` | `stg_homologacoes_risco_<snapshot_id>.parquet` |
+| Dimensão de fornecedores | `dim_fornecedores.py` | `dim_supplier_<snapshot_id>.parquet` |
+| Dimensão de grupos econômicos | `dim_fornecedores.py` | `dim_economic_group_<snapshot_id>.parquet` |
+| Dimensão de calendário | `dim_calendario_categoria.py` | `dim_calendar_<snapshot_id>.parquet` |
+| Dimensão de categorias | `dim_calendario_categoria.py` | `dim_category_<snapshot_id>.parquet` |
+| Dimensão de contratos | `dim_contratos_gastos.py` | `dim_contract_<snapshot_id>.parquet` |
+| Fato de pagamentos | `dim_contratos_gastos.py` | `fact_spending_<snapshot_id>.parquet` |
+| Fato de homologação e risco | `facts_risco_renovacao.py` | `fact_rfi_<snapshot_id>.parquet` |
+| Fato financeiro de fornecedor | `fact_fornecedor_financeiro.py` | `fact_supplier_financial_<snapshot_id>.parquet` |
+| Fato de renovação e aditamento | `facts_risco_renovacao.py` | `fact_renewal_<snapshot_id>.parquet` |
 
 Todos os dados são fictícios. Os arquivos CSV e Parquet gerados são ignorados pelo Git para que o repositório contenha código, testes e documentação.
 

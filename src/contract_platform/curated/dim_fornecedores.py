@@ -8,7 +8,7 @@ from pathlib import Path
 import pandas as pd
 
 from ..config import TIMEZONE, data_paths
-from ..contracts import nome_artefato_curated
+from ..contracts import SNAPSHOT_ID_PATTERN, nome_artefato_curated
 
 COLUNAS_OBRIGATORIAS = [
     "cnpj",
@@ -49,7 +49,7 @@ COLUNAS_LINHAGEM = ["source_file", "source_row_number", "load_date", "batch_id"]
 
 
 def extrair_identificador_lote(arquivo_origem):
-    correspondencia = re.search(r"_(\d{8}_\d{6})\.parquet$", Path(arquivo_origem).name)
+    correspondencia = re.search(rf"_({SNAPSHOT_ID_PATTERN})\.parquet$", Path(arquivo_origem).name)
     if not correspondencia:
         raise ValueError(
             f"Não foi possível extrair o identificador de lote de {Path(arquivo_origem).name}."

@@ -7,6 +7,7 @@ import random
 from dataclasses import asdict, dataclass
 from datetime import date, timedelta
 from pathlib import Path
+from secrets import randbits
 
 import pandas as pd
 
@@ -46,21 +47,24 @@ def validar_config(config, data_pai):
 
 
 def _proximo_numero(df, coluna, prefixo):
-    valores = df[coluna].fillna("").astype(str).str.extract(r"(\d+)$", expand=False)
-    numeros = pd.to_numeric(valores, errors="coerce").dropna()
-    return int(numeros.max()) + 1 if not numeros.empty else 1
+    valores = df[coluna].astype("string").str.extract(rf"^{prefixo}(\d+)$", expand=False)
+    return max(map(int, valores.dropna()), default=0) + 1
 
 
-def _empresas_novas(quantidade, existentes):
-    novas = []
-    for _ in range(quantidade):
-        matriz = company_generator.gerar_empresa_matriz(existentes)
-        novas.append(matriz)
-        novas.extend(company_generator.gerar_filiais(matriz))
-    return pd.DataFrame(novas) if novas else pd.DataFrame()
+def _empresas_novas(empresas, config, rng):
+    matrizes = empresas.loc[empresas["Hierarquia"].eq("Matriz"), "CNPJ"]
+    quantidade = round(matrizes.nunique() * config.probabilidade_novos_fornecedores)
+    if quantidade == 0:
+        return pd.DataFrame()
+    return company_generator.gerar_tabela_empresas(
+        quantidade,
+        config.percentual_matrizes_grandes_com_filiais,
+        rng=rng,
+        cnpjs_reservados=empresas["CNPJ"].dropna(),
+    )
 
 
-def _atualizar_riscos(riscos, empresas_novas, config):
+def _atualizar_riscos(riscos, empresas_novas, config, rng):
     resultado = riscos.copy()
     expiracao = pd.to_datetime(resultado["Data_Expiracao"], errors="coerce").dt.date
     aprovadas = resultado["Resultado_Homologacao"].eq("Aprovada")
@@ -72,7 +76,7 @@ def _atualizar_riscos(riscos, empresas_novas, config):
         & resultado["Status_Homologacao"].eq("Expirada")
     ].sort_values("Data_Avaliacao").groupby("CNPJ", as_index=False).tail(1)
     for _, avaliacao in candidatos.iterrows():
-        if random.random() > config.probabilidade_reavaliacao_risco:
+        if rng.random() >= config.probabilidade_reavaliacao_risco:
             continue
         nova = avaliacao.copy()
         nova["Id_Avaliacao_Risco"] = f"RSK{proximo_id:09d}"
@@ -93,11 +97,11 @@ def _atualizar_riscos(riscos, empresas_novas, config):
     return resultado
 
 
-def _anexar_contratos_novos(contratos, aditamentos, empresas_novas, riscos, config):
-    if empresas_novas.empty or random.random() > config.probabilidade_novos_contratos:
+def _anexar_contratos_novos(contratos, aditamentos, empresas_novas, riscos, config, rng):
+    if empresas_novas.empty or rng.random() >= config.probabilidade_novos_contratos:
         return contratos, aditamentos
     novos_contratos, novos_aditamentos = contract_generator.gerar_tabelas_contratos(
-        empresas_novas, riscos, config.data_referencia
+        empresas_novas, riscos, config.data_referencia, rng=rng
     )
     if novos_contratos.empty:
         return contratos, aditamentos
@@ -117,7 +121,7 @@ def _anexar_contratos_novos(contratos, aditamentos, empresas_novas, riscos, conf
     )
 
 
-def _atualizar_contratos_e_pagamentos(contratos, pagamentos, data_anterior, config):
+def _atualizar_contratos_e_pagamentos(contratos, pagamentos, data_anterior, config, rng):
     resultado = contratos.copy()
     fim = pd.to_datetime(resultado["Vigência Fim"], errors="coerce").dt.date
     ativos_vencidos = resultado["Status"].eq("Ativo") & fim.lt(config.data_referencia)
@@ -125,12 +129,12 @@ def _atualizar_contratos_e_pagamentos(contratos, pagamentos, data_anterior, conf
     proximo_id = _proximo_numero(pagamentos, "Cód_Pagamento", "PAG")
     eventos = []
     for indice, contrato in resultado.iterrows():
-        if contrato["Status"] != "Ativo" or random.random() > config.probabilidade_novos_pagamentos:
+        if contrato["Status"] != "Ativo" or rng.random() >= config.probabilidade_novos_pagamentos:
             continue
         saldo = round(float(contrato["Saldo"]), 2)
         if saldo <= 0:
             continue
-        valor = round(min(saldo, max(float(contrato["Valor_Total"]) * random.uniform(0.02, 0.10), 0.01)), 2)
+        valor = round(min(saldo, max(float(contrato["Valor_Total"]) * rng.uniform(0.02, 0.10), 0.01)), 2)
         if valor <= 0:
             continue
         resultado.loc[indice, "Saldo"] = round(saldo - valor, 2)
@@ -158,29 +162,28 @@ def atualizar_snapshot(caminho_manifesto, config, raw_dir=None, snapshot_id=None
     pai = carregar_manifesto(caminho_manifesto)
     data_pai = date.fromisoformat(pai["as_of_date"])
     validar_config(config, data_pai)
-    if config.seed is not None:
-        random.seed(config.seed)
+    seed = config.seed if config.seed is not None else randbits(64)
+    rng = random.Random(seed)
     fontes = carregar_fontes(pai, caminho_manifesto.parent)
-    existentes = set(fontes["empresas"]["CNPJ"].astype(str))
-    quantidade_nova = round(len(fontes["empresas"]) * config.probabilidade_novos_fornecedores)
-    empresas_novas = _empresas_novas(quantidade_nova, existentes)
+    empresas_novas = _empresas_novas(fontes["empresas"], config, rng)
     if not empresas_novas.empty:
         fontes["empresas"] = pd.concat([fontes["empresas"], empresas_novas], ignore_index=True)
     fontes["homologacoes_risco"] = _atualizar_riscos(
-        fontes["homologacoes_risco"], empresas_novas, config
+        fontes["homologacoes_risco"], empresas_novas, config, rng
     )
     fontes["contratos"], fontes["aditamentos"] = _anexar_contratos_novos(
         fontes["contratos"], fontes["aditamentos"], empresas_novas,
-        fontes["homologacoes_risco"], config
+        fontes["homologacoes_risco"], config, rng
     )
     fontes["contratos"], fontes["pagamentos"] = _atualizar_contratos_e_pagamentos(
-        fontes["contratos"], fontes["pagamentos"], data_pai, config
+        fontes["contratos"], fontes["pagamentos"], data_pai, config, rng
     )
     _validar_integridade(fontes)
     snapshot_id = novo_snapshot_id(snapshot_id)
     raw_dir = raw_dir or caminho_manifesto.parents[2]
     parametros = asdict(config)
     parametros["data_referencia"] = config.data_referencia.isoformat()
+    parametros["seed"] = seed
     arquivo, manifesto = gravar_snapshot(
         fontes,
         raw_dir=raw_dir,
@@ -197,14 +200,22 @@ def atualizar_snapshot(caminho_manifesto, config, raw_dir=None, snapshot_id=None
 def _validar_integridade(fontes):
     contratos = set(fontes["contratos"]["Cód_Contrato"])
     empresas = set(fontes["empresas"]["CNPJ"].astype(str))
-    if not set(fontes["contratos"]["CNPJ"].astype(str)).issubset(empresas):
-        raise RawSnapshotError("Há contratos sem fornecedor no snapshot.")
+    for nome in ("contratos", "homologacoes_risco"):
+        if not set(fontes[nome]["CNPJ"].astype(str)).issubset(empresas):
+            raise RawSnapshotError(f"Há {nome} sem fornecedor no snapshot.")
     for nome, coluna in [("aditamentos", "Cód_Contrato"), ("pagamentos", "Cód_Contrato")]:
         if not set(fontes[nome][coluna]).issubset(contratos):
             raise RawSnapshotError(f"Há {nome} sem contrato no snapshot.")
-    for nome, coluna in [("empresas", "CNPJ"), ("contratos", "Cód_Contrato"), ("pagamentos", "Cód_Pagamento")]:
-        if fontes[nome][coluna].duplicated().any():
-            raise RawSnapshotError(f"Há identificadores duplicados em {nome}: {coluna}.")
+    chaves = {
+        "empresas": ["CNPJ"],
+        "homologacoes_risco": ["Id_Avaliacao_Risco"],
+        "contratos": ["Cód_Contrato"],
+        "aditamentos": ["Cód_Contrato", "Sequencia_Aditamento"],
+        "pagamentos": ["Cód_Pagamento"],
+    }
+    for nome, colunas in chaves.items():
+        if fontes[nome].duplicated(subset=colunas).any():
+            raise RawSnapshotError(f"Há identificadores duplicados em {nome}: {', '.join(colunas)}.")
 
 
 def main():
@@ -228,6 +239,10 @@ def main():
         "--probabilidade-reavaliacao-risco", type=float,
         default=RawUpdateConfig.probabilidade_reavaliacao_risco,
     )
+    parser.add_argument(
+        "--percentual-matrizes-grandes-com-filiais", type=float,
+        default=RawUpdateConfig.percentual_matrizes_grandes_com_filiais,
+    )
     argumentos = parser.parse_args()
     resultado = atualizar_snapshot(
         argumentos.from_manifest,
@@ -238,6 +253,7 @@ def main():
             probabilidade_novos_contratos=argumentos.probabilidade_novos_contratos,
             probabilidade_novos_pagamentos=argumentos.probabilidade_novos_pagamentos,
             probabilidade_reavaliacao_risco=argumentos.probabilidade_reavaliacao_risco,
+            percentual_matrizes_grandes_com_filiais=argumentos.percentual_matrizes_grandes_com_filiais,
         ),
     )
     print(f"Manifesto RAW: {resultado['arquivo_manifesto']}")
