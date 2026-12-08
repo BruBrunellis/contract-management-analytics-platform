@@ -26,11 +26,15 @@ def entrada_raw(parser, argumentos, campo_manifesto):
     parser.error(f"Informe --{campo_manifesto.replace('_', '-')} ou --scenario-id com --snapshot-id.")
 
 
-def comando_executor(job_id):
+def comando_executor(job_id=None, *, continuo=False):
     comando = [sys.executable]
     if sys.flags.isolated:
         comando.append("-I")
-    comando.extend(["-X", "utf8", "-m", "contract_platform.job_cli", "worker", "--until", job_id])
+    comando.extend(["-X", "utf8", "-m", "contract_platform.job_cli", "worker"])
+    if continuo:
+        comando.append("--poll")
+    elif job_id is not None:
+        comando.extend(["--until", job_id])
     return comando
 
 
@@ -53,14 +57,14 @@ def executar_no_terminal(operacao, *, parametros=None, entradas=None, chave=None
     }
 
 
-def _executar_worker(fila, job_id):
+def _executar_worker(fila, job_id, *, continuo=False):
     def executar(job):
         executar_operacao(fila, job)
 
-    if job_id is None:
+    if job_id is None and not continuo:
         fila.processar_proximo(executar)
         return
-    while fila.consultar(job_id)["status"] not in ESTADOS_FINAIS:
+    while continuo or fila.consultar(job_id)["status"] not in ESTADOS_FINAIS:
         if fila.processar_proximo(executar, ate_job_id=job_id) is None:
             sleep(0.2)
 
@@ -74,7 +78,9 @@ def main():
     importar = comandos.add_parser("import", help="Importa os manifestos na raiz configurada.")
     argumentos_de_submissao(importar)
     worker = comandos.add_parser("worker", help="Processa um job ou espera pelo ID solicitado.")
-    worker.add_argument("--until", metavar="JOB_ID")
+    modo = worker.add_mutually_exclusive_group()
+    modo.add_argument("--until", metavar="JOB_ID")
+    modo.add_argument("--poll", action="store_true", help="Atende continuamente a fila local.")
     args = parser.parse_args()
     try:
         if args.comando == "import":
@@ -82,7 +88,7 @@ def main():
         else:
             fila = JobQueue()
             if args.comando == "worker":
-                _executar_worker(fila, args.until)
+                _executar_worker(fila, args.until, continuo=args.poll)
                 return
             resultado = fila.consultar(args.job_id) if args.comando == "status" else fila.listar()
         print(json.dumps(resultado, ensure_ascii=False, indent=2))

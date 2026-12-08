@@ -244,7 +244,7 @@ class Catalog:
             or dados["curated"]["quality"]["quality_passed"] != registro["quality_passed"]
         ):
             raise CatalogError(f"Linhagem ou resultado de qualidade alterado no ETL {pipeline_run_id}.")
-        return dict(registro) | {"manifest_path": caminho}
+        return dict(registro) | {"manifest_path": caminho, "as_of_date": dados["as_of_date"]}
 
     def destino_publicado(self, caminho):
         with self.conexao() as conexao:
@@ -322,7 +322,7 @@ class Catalog:
             "etl": etl,
         }
 
-    def publicacao_ativa(self):
+    def id_publicacao_ativa(self):
         with self.conexao() as conexao:
             tabela = conexao.execute(
                 "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'active_publication'"
@@ -330,9 +330,13 @@ class Catalog:
             registro = conexao.execute(
                 "SELECT publication_id FROM active_publication WHERE singleton = 1"
             ).fetchone() if tabela is not None else None
-        if registro is None:
+        return registro["publication_id"] if registro is not None else None
+
+    def publicacao_ativa(self):
+        publication_id = self.id_publicacao_ativa()
+        if publication_id is None:
             raise CatalogError("Nenhuma publicação foi promovida.")
-        return self.publicacao(registro["publication_id"])
+        return self.publicacao(publication_id)
 
     @contextmanager
     def conectar_publicacao(self, publication_id=None):

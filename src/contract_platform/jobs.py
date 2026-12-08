@@ -17,6 +17,12 @@ OPERACOES = frozenset({
 })
 ESTADOS_FINAIS = frozenset({"succeeded", "failed", "interrupted"})
 
+
+class JobConflictError(CatalogError):
+    """Chave de idempotência já usada com outra requisição."""
+
+
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS jobs (
     sequence INTEGER PRIMARY KEY,
@@ -105,7 +111,7 @@ class JobQueue:
             if (registro["operation"], registro["parameters"], registro["inputs"]) != (
                 operacao, parametros, entradas,
             ):
-                raise CatalogError("Chave de idempotência já usada com outra operação ou parâmetros.")
+                raise JobConflictError("Chave de idempotência já usada com outra operação ou parâmetros.")
         return registro["job_id"]
 
     def consultar(self, job_id):
