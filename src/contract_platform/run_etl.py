@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 from datetime import datetime
 from pathlib import Path
 
@@ -11,7 +10,17 @@ from .catalog import validar_id
 from .config import TIMEZONE, DataPaths, data_paths
 from .contracts import ETL_MANIFEST_FILENAME
 from .curated.reconciliacoes_curated import CuratedQualityError
-from .etl_steps import ETAPAS, ContextoETL, dependencias, ordenar_etapas
+from .etl_manifests import (
+    PLANO_FILENAME,
+    VERSAO_ETAPA,
+    configuracao,
+    gravar_json,
+    hashes_artefatos,
+    manifesto_etapa,
+    planejar,
+    reutilizar,
+)
+from .etl_steps import ETAPAS, ContextoETL
 from .financial_horizon import VERSAO_FINANCEIRA, VERSAO_FINANCEIRA_LEGADA, ler_horizonte_financeiro
 from .raw_snapshot_framework import carregar_manifesto
 
@@ -47,7 +56,7 @@ def preparar_etl(
     )
 
 
-def _manifesto_etl(caso, resultados):
+def _manifesto_etl(caso, resultados, saidas):
     qualidade = resultados["quality"]
     manifesto = {
         "pipeline_run_id": caso.pipeline_run_id,
@@ -64,6 +73,10 @@ def _manifesto_etl(caso, resultados):
             resultados["curated_financeiro_fornecedores"]["latest_financial_period_end_date"]
         ),
         "directories": {"staging": str(caso.staging), "curated": str(caso.curated)},
+        "curated_artifact_sha256": {
+            caso.caminho(nome).name: hash_arquivo for nome, hash_arquivo in saidas.items()
+            if nome.startswith("curated/") and not nome.startswith("curated/exceptions/")
+        },
         "staging": {
             nome.removeprefix("stg_"): dados
             for nome, dados in resultados.items() if nome.startswith("stg_")
@@ -74,14 +87,66 @@ def _manifesto_etl(caso, resultados):
         },
     }
     arquivo_manifesto = caso.curated / ETL_MANIFEST_FILENAME
-    arquivo_manifesto.parent.mkdir(parents=True, exist_ok=True)
-    arquivo_manifesto.write_text(json.dumps(manifesto, ensure_ascii=False, indent=2), encoding="utf-8")
+    gravar_json(arquivo_manifesto, manifesto)
     if not qualidade["quality_passed"]:
         entidades = ", ".join(qualidade["failed_entities"])
         raise CuratedQualityError(
             f"Quality gate reprovado para {caso.pipeline_run_id}: {entidades}."
         )
     return {"arquivo_manifesto": arquivo_manifesto, "manifesto": manifesto}
+
+
+def _executar_etapa(caso, plano, passo):
+    etapa = ETAPAS[passo.nome]
+    registro = plano.entrada | {
+        "manifest_version": VERSAO_ETAPA,
+        "stage": passo.nome,
+        "pipeline_run_id": caso.pipeline_run_id,
+        "code_sha256": plano.codigo,
+        "configuration": configuracao(caso, passo.nome),
+        "origin": passo.descrever()["origin"],
+        "inputs": {},
+        "outputs": {},
+    }
+    arquivo = manifesto_etapa(caso, passo.nome)
+    try:
+        registro["inputs"] = hashes_artefatos(caso, etapa.entradas)
+        if passo.reuso is None:
+            dados = etapa.executar(caso)["manifesto"]
+        else:
+            dados = reutilizar(caso, passo, registro["inputs"])
+        saidas = hashes_artefatos(caso, etapa.saidas)
+        if passo.reuso is not None and passo.reuso.manifesto["outputs"] != saidas:
+            raise ValueError(f"As saídas de {passo.nome} mudaram após o planejamento.")
+    except Exception as erro:
+        registro.update(status="failed", error={"type": type(erro).__name__, "message": str(erro)})
+        gravar_json(arquivo, registro)
+        raise
+    dados.update(source_snapshot_id=caso.snapshot_id, pipeline_run_id=caso.pipeline_run_id)
+    aprovado = passo.nome != "quality" or dados["quality_passed"]
+    registro.update(status="succeeded" if aprovado else "failed", outputs=saidas, summary=dados)
+    gravar_json(arquivo, registro)
+    return dados, saidas
+
+
+def executar_plano(caso, plano, *, fingerprint_esperado=None):
+    dados_plano = plano.descrever()
+    if fingerprint_esperado is not None and fingerprint_esperado != dados_plano["fingerprint"]:
+        raise ValueError("O plano mudou desde a prévia. Consulte a prévia novamente.")
+    if caso.staging.exists() or caso.curated.exists():
+        raise FileExistsError(f"pipeline_run_id já possui artefatos: {caso.pipeline_run_id}.")
+    caso.curated.mkdir(parents=True)
+    arquivo_plano = caso.curated / PLANO_FILENAME
+    gravar_json(arquivo_plano, dados_plano | {"pipeline_run_id": caso.pipeline_run_id})
+    resultados, saidas = {}, {}
+    for passo in plano.passos:
+        resultados[passo.nome], arquivos = _executar_etapa(caso, plano, passo)
+        saidas.update(arquivos)
+    if "quality" in resultados and resultados.keys() >= ETAPAS.keys():
+        resultado = _manifesto_etl(caso, resultados, saidas)
+    else:
+        resultado = {"arquivo_manifesto": None, "manifesto": None}
+    return resultado | {"arquivo_plano": arquivo_plano, "etapas": resultados}
 
 
 def executar_etl(
@@ -94,6 +159,8 @@ def executar_etl(
     min_curated_match_rate=0.95,
     financial_reconciliation_tolerance=0.0,
     etapas=("quality",),
+    reusar_execucao=None,
+    fingerprint_esperado=None,
 ):
     """Executa um ETL completo ou o recorte necessário para as etapas solicitadas."""
     caso = preparar_etl(
@@ -101,18 +168,8 @@ def executar_etl(
         pipeline_run_id=pipeline_run_id, min_curated_match_rate=min_curated_match_rate,
         financial_reconciliation_tolerance=financial_reconciliation_tolerance,
     )
-    ordem = ordenar_etapas(etapas, dependencias())
-    if caso.staging.exists() or caso.curated.exists():
-        raise FileExistsError(f"pipeline_run_id já possui artefatos: {caso.pipeline_run_id}.")
-    resultados = {}
-    for nome in ordem:
-        dados = ETAPAS[nome].executar(caso)["manifesto"]
-        if nome != "quality":
-            dados.update(source_snapshot_id=caso.snapshot_id, pipeline_run_id=caso.pipeline_run_id)
-        resultados[nome] = dados
-    if "quality" in resultados:
-        return _manifesto_etl(caso, resultados)
-    return {"arquivo_manifesto": None, "manifesto": None, "etapas": resultados}
+    plano = planejar(caso, etapas, reusar_execucao)
+    return executar_plano(caso, plano, fingerprint_esperado=fingerprint_esperado)
 
 
 def main():
