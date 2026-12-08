@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import argparse
+from datetime import UTC, datetime
 from pathlib import Path
 
 import duckdb
 
+from ..catalog import validar_id
 from ..etl_manifests import VERSAO_ETAPA, assinatura_codigo, gravar_json
 from ..raw_snapshot_framework import sha256_arquivo
 from .analytics_framework import (
@@ -15,45 +17,32 @@ from .analytics_framework import (
     criar_views_de_fonte,
     registrar_contexto,
 )
+from .publication import (
+    COLUNAS_PUBLICAS,
+    PUBLICATION_VERSION,
+    caminho_manifesto_analytics,
+    validar_banco,
+)
 from .resources import SQL_DIR, arquivos_sql
 
-VIEWS_ESPERADAS = {
-    "vw_suppliers",
-    "vw_contracts",
-    "vw_spending",
-    "vw_rfi",
-    "vw_renewals",
-    "vw_supplier_financials",
-    "vw_quality_reconciliation",
-    "vw_quality_exceptions",
-}
 
-
-def caminho_manifesto_analytics(banco):
-    return banco.with_suffix(f"{banco.suffix}.manifest.json")
-
-
-def recriar_views(caminho_manifesto, database_path=None):
+def recriar_views(caminho_manifesto, database_path=None, *, publication_id=None):
     """Cria um banco local e publica todas as views SQL versionadas."""
     entrada = carregar_entrada(caminho_manifesto)
-    database_path = Path(database_path) if database_path else caminho_banco_padrao(entrada)
+    if publication_id is not None:
+        validar_id(publication_id)
+    database_path = Path(database_path) if database_path else caminho_banco_padrao(entrada, publication_id)
+    manifesto = caminho_manifesto_analytics(database_path)
+    if publication_id is not None and (database_path.exists() or manifesto.exists()):
+        raise FileExistsError(f"O arquivo analítico já existe: {database_path}.")
     database_path.parent.mkdir(parents=True, exist_ok=True)
     with duckdb.connect(str(database_path)) as conexao:
         criar_views_de_fonte(conexao, entrada)
         registrar_contexto(conexao, entrada)
         for arquivo_sql in arquivos_sql(SQL_DIR):
             conexao.execute(arquivo_sql.read_text(encoding="utf-8"))
-        views = {
-            linha[0]
-            for linha in conexao.execute(
-                "SELECT table_name FROM information_schema.views WHERE table_schema = 'main'"
-            ).fetchall()
-        }
-        ausentes = VIEWS_ESPERADAS.difference(views)
-        if ausentes:
-            raise RuntimeError(f"Views analíticas não publicadas: {', '.join(sorted(ausentes))}.")
-    manifesto = caminho_manifesto_analytics(database_path)
-    gravar_json(manifesto, {
+    validacao = validar_banco(database_path, entrada)
+    dados = {
         "manifest_version": VERSAO_ETAPA,
         "stage": "build_analytics",
         "status": "succeeded",
@@ -67,11 +56,18 @@ def recriar_views(caminho_manifesto, database_path=None):
         "inputs": {"etl_manifest_sha256": entrada.etl_manifest_sha256,
                    "curated_artifact_sha256": entrada.artifact_sha256},
         "outputs": {database_path.name: sha256_arquivo(database_path)},
-        "views": sorted(views),
-    })
+        "views": sorted(COLUNAS_PUBLICAS),
+    }
+    if publication_id is not None:
+        dados.update(
+            publication_id=publication_id, publication_version=PUBLICATION_VERSION,
+            status="approved", approved_at=datetime.now(UTC).isoformat(),
+            storage="external_parquet", duckdb_version=duckdb.__version__, validation=validacao,
+        )
+    gravar_json(manifesto, dados)
     return {
         "database_path": database_path, "manifest_path": manifesto, "input": entrada,
-        "views": sorted(VIEWS_ESPERADAS),
+        "views": sorted(COLUNAS_PUBLICAS),
     }
 
 
@@ -95,6 +91,7 @@ def main():
         chave=argumentos.idempotency_key,
     )
     print(f"Banco DuckDB: {saidas['database_path']}")
+    print(f"Publicação: {saidas['publication_id']}")
     print(f"Views: {', '.join(saidas['views'])}")
 
 

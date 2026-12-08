@@ -2,10 +2,10 @@ CREATE OR REPLACE VIEW vw_quality_exceptions AS
 SELECT
     pipeline_run_id,
     batch_id AS source_snapshot_id,
-    entity,
+    CAST(entity AS VARCHAR) AS entity,
     business_key_type,
     business_key,
-    exception_cause,
+    CAST(exception_cause AS VARCHAR) AS exception_cause,
     source_file,
     source_row_number,
     load_date,

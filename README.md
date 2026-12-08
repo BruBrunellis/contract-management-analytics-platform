@@ -99,7 +99,7 @@ if ($LASTEXITCODE -ne 0 -or -not $manifestoEtl) { throw 'Falha ao processar o sn
 if ($LASTEXITCODE -ne 0) { throw 'Falha ao construir a publicação DuckDB.' }
 ```
 
-Por padrão, o DuckDB fica em `1.data/4.analytics/<pipeline_run_id>/`.
+Por padrão, cada DuckDB fica em `1.data/4.analytics/<publication_id>/`.
 Para reprocessar a mesma entrada, execute esse bloco com o mesmo manifesto
 RAW e um novo ID de execução. A CLI gera esse ID por padrão e aceita
 `--pipeline-run-id` para especificá-lo. As views e consultas disponíveis
@@ -179,9 +179,12 @@ Após uma parada abrupta, o próximo executor marca o job anterior como
 `interrupted`. O comando `job_cli worker` também pode fazer essa recuperação
 e processar o primeiro job pendente.
 
-O build analítico usa o caminho padrão na primeira execução e um novo arquivo
-ao reconstruir a mesma execução do ETL. Com `--database`, informe um arquivo
-novo dentro da raiz de dados.
+Cada build analítico grava um arquivo novo e promove a publicação depois de
+validar qualidade, esquemas e consultas. O CLI imprime o caminho e o ID da
+publicação. Com `--database`, escolha um arquivo novo dentro da raiz de dados.
+O catálogo resolve a publicação ativa e as versões anteriores por ID. Use
+`Catalog.conectar_publicacao(publication_id)` para abrir uma conexão somente
+de leitura com uma versão específica.
 
 ### Planejar e reprocessar etapas do ETL
 

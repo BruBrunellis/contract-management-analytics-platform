@@ -54,8 +54,9 @@ def main():
             ["--etl-manifest", str(etl)],
             "Banco DuckDB: ", cwd, env,
         )
-        assert db == data_root / "4.analytics" / "wheel-smoke" / "contract_analytics.duckdb"
         catalogo = Catalog(data_root)
+        ativa = catalogo.publicacao_ativa()
+        assert db == data_root / "4.analytics" / ativa["publication_id"] / "contract_analytics.duckdb"
         assert catalogo.publicacoes("wheel-smoke")[0]["database_path"] == db
         fila = JobQueue(catalogo)
         jobs = fila.listar()
