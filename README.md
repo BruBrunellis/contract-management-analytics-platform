@@ -183,6 +183,40 @@ O build analítico usa o caminho padrão na primeira execução e um novo arquiv
 ao reconstruir a mesma execução do ETL. Com `--database`, informe um arquivo
 novo dentro da raiz de dados.
 
+### Planejar e reprocessar etapas do ETL
+
+`run_etl` parte de um snapshot RAW existente. A execução completa percorre as
+etapas de staging, curated e qualidade e preserva o snapshot de origem. Para
+executar um recorte, indique uma ou mais opções `--stage`. O grafo inclui os
+pré-requisitos da etapa solicitada.
+
+```powershell
+$origem = Split-Path -Leaf (Split-Path -Parent $manifestoEtl)
+$plano = & $python -m contract_platform.run_etl --raw-manifest $manifestoRaw `
+  --stage curated_contratos_gastos --reuse-run-id $origem --plan | ConvertFrom-Json
+$plano.steps | Format-Table stage, action, reason
+
+& $python -m contract_platform.run_etl --raw-manifest $manifestoRaw `
+  --stage curated_contratos_gastos --reuse-run-id $origem --expect-plan $plano.fingerprint
+```
+
+`--plan` consulta as entradas e imprime o plano. Ao executar, `--expect-plan`
+exige a mesma impressão digital. O reuso exige o mesmo cenário e snapshot e
+valida a versão do código, a configuração e os hashes. A etapa solicitada
+é executada novamente. Os pré-requisitos sem evidências compatíveis são
+recalculados, inclusive em execuções legadas ainda sem manifestos de etapa.
+
+Cada execução registra o plano em `3.curated/<pipeline_run_id>/pipeline_plan.json`
+e os manifestos no subdiretório `steps/`. O histórico do job mostra as etapas
+executadas e reutilizadas, com os caminhos das evidências. Falhas no quality
+gate mantêm o relatório de reprovação e as exceções. O manifesto completo
+aprovado só é emitido quando todas as etapas exigidas passam.
+
+`analytics.build_analytics --etl-run-id $origem` reconstrói o DuckDB a partir
+do manifesto aprovado e dos Parquets curated dessa execução. A reconstrução
+valida os hashes declarados e registra as entradas e o hash do banco em um
+manifesto ao lado do DuckDB.
+
 ### Usar o pacote instalado
 
 Na raiz do checkout, execute `uv sync --locked --no-dev --no-editable`. Use o

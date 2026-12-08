@@ -57,7 +57,14 @@ def main():
         assert db == data_root / "4.analytics" / "wheel-smoke" / "contract_analytics.duckdb"
         catalogo = Catalog(data_root)
         assert catalogo.publicacoes("wheel-smoke")[0]["database_path"] == db
-        assert [job["status"] for job in JobQueue(catalogo).listar()] == ["succeeded"] * 3
+        fila = JobQueue(catalogo)
+        jobs = fila.listar()
+        assert [job["status"] for job in jobs] == ["succeeded"] * 3
+        etapas = fila.consultar(jobs[1]["job_id"])["steps"]
+        assert etapas[0]["stage"] == "plan_etl"
+        assert etapas[-1]["stage"] == "quality"
+        assert (etl.parent / "steps" / "quality.json").is_file()
+        assert db.with_suffix(".duckdb.manifest.json").is_file()
         with duckdb.connect(str(db), read_only=True) as conexao:
             assert conexao.execute("SELECT count(*) FROM vw_contracts").fetchone()[0] > 0
             consulta = KPI_DIR.joinpath("01_contract_balance_and_consumption.sql")

@@ -2,6 +2,7 @@
 
 RAW_MANIFEST_FILENAME = "raw_manifest.json"
 ETL_MANIFEST_FILENAME = "etl_manifest.json"
+ETL_MANIFEST_VERSION = 2
 
 MANIFEST_VERSION = "1.0"
 SNAPSHOT_ID_PATTERN = r"\d{8}_\d{6}(?:_[0-9a-f]{16})?"

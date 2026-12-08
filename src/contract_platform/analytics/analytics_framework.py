@@ -7,7 +7,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ..config import DataPaths
-from ..contracts import ARTEFATOS_CURATED, nome_artefato_curated
+from ..contracts import ARTEFATOS_CURATED, ETL_MANIFEST_VERSION, nome_artefato_curated
+from ..raw_snapshot_framework import sha256_arquivo
 
 
 class AnalyticsContractError(ValueError):
@@ -25,6 +26,8 @@ class AnalyticsInput:
     as_of_date: str
     curated_dir: Path
     artifacts: dict[str, Path]
+    artifact_sha256: dict[str, str]
+    etl_manifest_sha256: str
 
 
 def carregar_entrada(caminho_manifesto):
@@ -35,8 +38,11 @@ def carregar_entrada(caminho_manifesto):
     ausentes = campos.difference(dados)
     if ausentes:
         raise AnalyticsContractError(f"Manifesto ETL sem campos obrigatórios: {', '.join(sorted(ausentes))}.")
-    if not dados["curated"].get("quality", {}).get("quality_passed"):
+    if dados["curated"].get("quality", {}).get("quality_passed") is not True:
         raise AnalyticsContractError("O quality gate curated não foi aprovado para este pipeline run.")
+    versao = dados.get("etl_manifest_version", 1)
+    if versao not in (1, ETL_MANIFEST_VERSION):
+        raise AnalyticsContractError(f"Versão de manifesto ETL desconhecida: {versao}.")
     curated_path = dados["directories"].get("curated")
     if not curated_path:
         raise AnalyticsContractError("Manifesto ETL sem diretório curated.")
@@ -54,6 +60,11 @@ def carregar_entrada(caminho_manifesto):
     ausentes = [str(arquivo) for arquivo in artifacts.values() if not arquivo.is_file()]
     if ausentes:
         raise AnalyticsContractError(f"Artefatos curated ausentes: {', '.join(ausentes)}.")
+    hashes = {arquivo.name: sha256_arquivo(arquivo) for arquivo in artifacts.values()}
+    if versao == ETL_MANIFEST_VERSION or "curated_artifact_sha256" in dados:
+        declarados = dados.get("curated_artifact_sha256")
+        if declarados != hashes:
+            raise AnalyticsContractError("Hashes de artefatos curated divergentes do manifesto ETL.")
     return AnalyticsInput(
         etl_manifest_path=caminho_manifesto,
         pipeline_run_id=str(dados["pipeline_run_id"]),
@@ -62,6 +73,8 @@ def carregar_entrada(caminho_manifesto):
         as_of_date=str(dados["as_of_date"]),
         curated_dir=curated_dir,
         artifacts=artifacts,
+        artifact_sha256=hashes,
+        etl_manifest_sha256=sha256_arquivo(caminho_manifesto),
     )
 
 
