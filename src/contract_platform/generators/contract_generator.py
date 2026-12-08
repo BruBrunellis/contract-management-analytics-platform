@@ -90,9 +90,13 @@ def calcular_valor_original(
     limites_exposicao,
     *,
     rng=random,
+    ano_base=None,
 ):
     """Calcula um valor anualizado sem exceder a exposição anual do fornecedor."""
-    faturamento, ano_base = faturamento_base_contrato(empresa, vigencia_inicio)
+    if ano_base is None:
+        faturamento, ano_base = faturamento_base_contrato(empresa, vigencia_inicio)
+    else:
+        faturamento = float(empresa[f"Faturamento_{ano_base}"])
     capacidade_disponivel = round(limites_exposicao[ano_base] - exposicao_anual[ano_base], 2)
     if capacidade_disponivel <= 0:
         return 0.0
@@ -132,6 +136,7 @@ def gerar_aportes(
     probabilidade_aporte=PROBABILIDADE_APORTE,
     *,
     rng=random,
+    limite_data=None,
 ):
     """Cria aportes pontuais dentro de um ciclo de renovação."""
     if not eh_outlier and rng.random() >= probabilidade_aporte:
@@ -145,7 +150,10 @@ def gerar_aportes(
     valor_total_aportado = round(valor_renovacao * fator_aporte, 2)
     qtd_aportes = rng.randint(1, 3) if eh_outlier else rng.randint(1, 2)
     valores = distribuir_valor(valor_total_aportado, qtd_aportes, rng=rng)
-    dias_ciclo = max((fim_ciclo - inicio_ciclo).days, 1)
+    dias_ciclo = (
+        (min(fim_ciclo, limite_data) - inicio_ciclo).days if limite_data is not None
+        else max((fim_ciclo - inicio_ciclo).days, 1)
+    )
     dias_aporte = sorted(
         rng.randint(round(dias_ciclo * 0.25), round(dias_ciclo * 0.75))
         for _ in range(qtd_aportes)

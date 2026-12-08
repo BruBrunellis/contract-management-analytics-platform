@@ -52,6 +52,7 @@ def gravar_snapshot(
     parent_snapshot_id=None,
     parametros=None,
     tipo="initial",
+    update_summary=None,
 ):
     """Materializa fontes completas e o manifesto imutável de um snapshot."""
     snapshot_dir = diretorio_snapshot(raw_dir, scenario_id, snapshot_id)
@@ -83,6 +84,8 @@ def gravar_snapshot(
         "parameters": parametros or {},
         "sources": arquivos,
     }
+    if update_summary is not None:
+        manifesto["update_summary"] = update_summary
     arquivo_manifesto = snapshot_dir / RAW_MANIFEST_FILENAME
     arquivo_manifesto.write_text(json.dumps(manifesto, ensure_ascii=False, indent=2), encoding="utf-8")
     return arquivo_manifesto, manifesto
