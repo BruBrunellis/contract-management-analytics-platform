@@ -95,12 +95,8 @@ def _validar_integridade(fontes):
 
 
 def main():
-    from .job_cli import (
-        argumentos_de_submissao,
-        entrada_raw,
-        executar_no_terminal,
-        parametros_config,
-    )
+    from .config import parametros_config
+    from .job_cli import argumentos_de_submissao, entrada_raw, executar_no_terminal
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--from-manifest")

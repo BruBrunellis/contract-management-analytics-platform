@@ -11,7 +11,10 @@ from uuid import uuid4
 
 from .catalog import Catalog, CatalogError, json_canonico
 
-OPERACOES = frozenset({"generate_raw", "update_raw", "run_etl", "run_pipeline", "build_analytics", "import"})
+OPERACOES = frozenset({
+    "generate_raw", "update_raw", "run_etl", "run_pipeline", "build_analytics", "import",
+    "operate_platform",
+})
 ESTADOS_FINAIS = frozenset({"succeeded", "failed", "interrupted"})
 
 SCHEMA = """

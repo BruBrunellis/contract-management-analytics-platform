@@ -4,7 +4,6 @@ import argparse
 import json
 import subprocess
 import sys
-from dataclasses import asdict
 from pathlib import Path
 from time import sleep
 
@@ -17,14 +16,6 @@ def argumentos_de_submissao(parser):
     parser.add_argument("--idempotency-key", help="Reutiliza o job em uma nova submissão idêntica.")
 
 
-def parametros_config(config):
-    parametros = asdict(config)
-    parametros["data_referencia"] = config.data_referencia.isoformat()
-    if "horizonte_financeiro" in parametros:
-        parametros["horizonte_financeiro"] = config.horizonte_financeiro.serializar()
-    return parametros
-
-
 def entrada_raw(parser, argumentos, campo_manifesto):
     manifesto = getattr(argumentos, campo_manifesto)
     scenario_id, snapshot_id = argumentos.scenario_id, argumentos.snapshot_id
@@ -33,6 +24,14 @@ def entrada_raw(parser, argumentos, campo_manifesto):
     if not manifesto and scenario_id and snapshot_id:
         return {"scenario_id": scenario_id, "snapshot_id": snapshot_id}
     parser.error(f"Informe --{campo_manifesto.replace('_', '-')} ou --scenario-id com --snapshot-id.")
+
+
+def comando_executor(job_id):
+    comando = [sys.executable]
+    if sys.flags.isolated:
+        comando.append("-I")
+    comando.extend(["-X", "utf8", "-m", "contract_platform.job_cli", "worker", "--until", job_id])
+    return comando
 
 
 def executar_no_terminal(operacao, *, parametros=None, entradas=None, chave=None):
@@ -44,11 +43,7 @@ def executar_no_terminal(operacao, *, parametros=None, entradas=None, chave=None
     print(f"Job: {job_id}", file=sys.stderr, flush=True)
     job = fila.consultar(job_id)
     if job["status"] not in ESTADOS_FINAIS:
-        comando = [sys.executable]
-        if sys.flags.isolated:
-            comando.append("-I")
-        comando.extend(["-X", "utf8", "-m", "contract_platform.job_cli", "worker", "--until", job_id])
-        subprocess.run(comando, check=True)
+        subprocess.run(comando_executor(job_id), check=True)
         job = fila.consultar(job_id)
     if job["status"] != "succeeded":
         raise SystemExit(f"Job {job_id} ({job['status']}) — {job['error']['message']}")

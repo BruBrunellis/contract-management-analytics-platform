@@ -1,7 +1,7 @@
 """Configuração compartilhada pelos pontos de entrada da plataforma."""
 
 import os
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import date, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -53,6 +53,14 @@ def data_paths():
 
 def today():
     return datetime.now(TIMEZONE).date()
+
+
+def parametros_config(config):
+    parametros = asdict(config)
+    parametros["data_referencia"] = config.data_referencia.isoformat()
+    if "horizonte_financeiro" in parametros:
+        parametros["horizonte_financeiro"] = config.horizonte_financeiro.serializar()
+    return parametros
 
 
 @dataclass

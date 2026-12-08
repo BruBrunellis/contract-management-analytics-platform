@@ -355,6 +355,44 @@ class Catalog:
             ).fetchall()
         return [self.snapshot(scenario_id, registro["snapshot_id"]) for registro in registros]
 
+    def estado_dos_snapshots(self, scenario_id):
+        """Resume o processamento de cada snapshot no cenário selecionado."""
+        snapshots = self.snapshots(scenario_id)
+        with self.conexao() as conexao:
+            execucoes = conexao.execute(
+                """SELECT snapshot_id, max(quality_passed) AS approved
+                   FROM etl_runs WHERE scenario_id = ? GROUP BY snapshot_id""", (scenario_id,),
+            ).fetchall()
+            publicacoes = conexao.execute(
+                """SELECT e.snapshot_id, p.publication_id, p.database_path,
+                          p.publication_id = (SELECT publication_id FROM active_publication) AS active
+                   FROM publications p JOIN etl_runs e USING (pipeline_run_id)
+                   WHERE e.scenario_id = ? ORDER BY active DESC, p.rowid DESC""", (scenario_id,),
+            ).fetchall()
+        estados = {registro["snapshot_id"]: registro["approved"] for registro in execucoes}
+        aprovadas = {}
+        for registro in publicacoes:
+            if self.resolver_caminho(registro["database_path"]).is_file():
+                aprovadas.setdefault(registro["snapshot_id"], registro)
+        resultado = []
+        for snapshot in snapshots:
+            snapshot_id = snapshot["snapshot_id"]
+            metadados = snapshot["metadata"]
+            publicacao = aprovadas.get(snapshot_id)
+            status = {
+                None: "unprocessed", 0: "quality_failed", 1: "processed",
+            }[estados.get(snapshot_id)]
+            resultado.append({
+                "scenario_id": scenario_id, "snapshot_id": snapshot_id,
+                "parent_snapshot_id": snapshot["parent_snapshot_id"],
+                "as_of_date": snapshot["as_of_date"], "seed": metadados.get("parameters", {}).get("seed"),
+                "row_counts": {nome: fonte.get("row_count") for nome, fonte in metadados["sources"].items()},
+                "status": "published" if publicacao is not None else status,
+                "publication_id": publicacao["publication_id"] if publicacao is not None else None,
+                "active": bool(publicacao["active"]) if publicacao is not None else False,
+            })
+        return resultado
+
     def publicacoes(self, scenario_id):
         with self.conexao() as conexao:
             registros = conexao.execute(
