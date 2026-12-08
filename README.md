@@ -203,7 +203,7 @@ o DuckDB fora do checkout.
 - Contratos só são gerados para fornecedores homologados com risco aprovado.
 - Uma homologação de risco alto pode encerrar ciclos de renovação.
 - Aditamentos registram renovações e aportes separadamente.
-- Contratos vencidos conciliam gasto, valor total e saldo; contratos ativos podem ter pagamentos posteriores à data do snapshot.
+- Os contratos do snapshot filho conciliam valor original, aditamentos efetivos e pagamentos até a data de referência.
 - A staging padroniza identificadores, tipos e metadados de carga, além de separar registros inválidos em uma saída de exceções. Consulte os [contratos técnicos de staging](docs/staging_contracts.md).
 - A camada curated publica dimensões de fornecedores, grupos econômicos, calendário, categorias e contratos, além dos fatos de pagamentos, risco e renovação. Consulte os [contratos técnicos curated](docs/curated_contracts.md).
 - O pipeline publica um relatório de reconciliação e um índice consolidado de exceções curated por lote. Consulte o [quality gate curated](docs/curated_quality.md).

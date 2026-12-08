@@ -38,33 +38,7 @@ distintas ou indique outro arquivo com `--database`.
 Consulte o [quickstart](../README.md#execução-local) e os
 [contratos da camada analítica](analytics_contracts.md).
 
-## Comportamento atual do atualizador
-
-- `probabilidade_novos_fornecedores` determina quantas matrizes novas entram,
-  com base nas matrizes distintas do pai. Use
-  `--percentual-matrizes-grandes-com-filiais` para controlar a fração de
-  novas matrizes grandes que recebem filiais.
-- Cada atualização usa seu próprio estado aleatório e grava a seed efetiva
-  em `parameters.seed` no manifesto. Use essa seed em `--seed` para repetir
-  os sorteios com o mesmo snapshot pai e os mesmos parâmetros.
-- `probabilidade_novos_contratos` controla um sorteio para o lote de empresas
-  novas. O gerador avalia os fornecedores do lote. A geração inicial usa
-  `--qtd-empresas` como quantidade de matrizes e seleciona filiais adicionais.
-- A atualização primeiro marca como vencidos os contratos ativos cujo fim
-  antecede a nova referência. Para cada contrato que permanece ativo, aplica
-  o sorteio de pagamento e, se houver saldo, emite o evento na nova data.
-- As homologações aprovadas com expiração anterior à nova referência ficam
-  expiradas. O atualizador sorteia por CNPJ entre as últimas avaliações
-  aprovadas expiradas e, em caso de sucesso, cria uma avaliação com novo ID
-  e atributos de risco copiados na data de referência.
-- Os indicadores financeiros das fontes atuais abrangem 2022–2026. Avançar
-  a data do snapshot mantém os exercícios gerados nessas fontes.
-
-## Regras para a evolução temporal
-
-Estas regras orientam a implementação nas issues
-[#59](https://github.com/BruBrunellis/contract-management-analytics-platform/issues/59)
-e [#60](https://github.com/BruBrunellis/contract-management-analytics-platform/issues/60).
+## Regras de atualização temporal
 
 Use a janela `(D0, D1]`, com `D0` como a data do pai e `D1` como a data
 solicitada. Datas iguais ou anteriores a `D0` são inválidas para atualização.
@@ -92,6 +66,21 @@ somente quando houver um pagamento efetivo elegível. As contagens de
 registros novos e alterados, a configuração e a seed efetiva fazem parte da
 evidência da atualização.
 
+A atualização registra a data de entrada de fornecedores novos em
+`Data_Entrada`. Nos contratos, `Vigência Fim` é o último dia da vigência
+efetiva. `Vigência Fim Prevista` conserva o limite previsto para os ciclos
+renováveis. Encerramentos por risco incluem `Data_Encerramento`,
+`Id_Avaliacao_Risco` e o motivo. Os snapshots legados podem omitir essas colunas.
+
+A vigência inicial de um contrato renovável pode durar até doze meses. A
+atualização tenta renovar no início de cada ciclo previsto e pode gerar
+aportes dentro da vigência e da janela. Eventos futuros já presentes nos
+CSVs do pai conservam seus identificadores e só afetam o saldo quando entram
+na janela. Pagamentos sorteados em `D1` reservam saldo para os pagamentos
+programados que o pai já registrou para depois de `D1`. O manifesto do filho
+registra as contagens por fonte em `update_summary.sources`, os motivos em
+`update_summary.skipped_risk_assessments` e a seed efetiva em `parameters.seed`.
+
 ### Granularidade dos parâmetros
 
 | Parâmetro | Unidade no contrato de evolução |
@@ -115,6 +104,12 @@ use o exercício aplicável somente se os dados desse exercício estiverem
 disponíveis até a data do evento. Receita ausente fica indisponível. Receita
 zero é um dado registrado, com razão de dependência indefinida. O avanço da
 referência preserva o último período financeiro publicado e a sua data.
+Nos arquivos legados, os indicadores existentes seguem a disponibilidade de
+1º de janeiro usada pelas avaliações anuais do gerador. A coluna opcional
+`Data_Disponibilidade_Financeira_<ano>` informa uma data específica do fornecedor.
+O horizonte atual do gerador continua sendo 2022–2026. A parametrização desse
+horizonte está na [issue #60](https://github.com/BruBrunellis/contract-management-analytics-platform/issues/60).
+
 O contrato analítico da carteira ativa usa a última receita publicada no
 snapshot e identifica sua data, conforme a
 [baseline de métricas](metric_baseline.md#financeiro-por-cnpj-e-por-categoria).
@@ -131,12 +126,13 @@ snapshot e identifica sua data, conforme a
 
 ## Validação do quickstart
 
-Em uma cópia sem `1.data`, com ambiente virtual novo no Windows, Python
-3.14.6 e DuckDB 2.0.1, os blocos do README geraram o pai, atualizaram para o
-filho e reprocessaram o mesmo filho. Os três bancos tiveram execuções
-distintas, quality gate aprovado e contexto conferido por consulta a
-`analytics_run_context`. A consulta a `metric_contract_snapshot()` retornou
-88 contratos no pai e 114 nas duas execuções do filho.
+No Windows, com Python 3.14.6 e DuckDB 2.0.1, o quickstart executado em um
+diretório de dados temporário gerou um pai com 88 contratos e um filho com 202.
+As duas execuções de ETL passaram no quality gate e cada banco registrou o
+snapshot correspondente em `analytics_run_context`. O total contratado, o
+saldo e o consumo do filho em `metric_contract_snapshot()` conciliaram com
+`metric_contract_position(DATE '2026-09-30')` até o centavo.
 
-Também foi gerado um segundo cenário. O manifesto e os cinco CSVs do pai
-mantiveram os hashes SHA-256. Essa validação cobre o fluxo até o DuckDB.
+Duas atualizações com a mesma seed produziram os mesmos hashes dos cinco
+CSVs e o mesmo resumo de alterações. O manifesto e os cinco CSVs do pai
+mantiveram os hashes SHA-256.

@@ -116,6 +116,13 @@ def test_atualizacao_reproduz_seed_efetiva_e_conta_matrizes(tmp_path, monkeypatc
     assert len(matrizes) == 2  # 20 matrizes × 0,125 arredonda 2,5 para o par.
     assert set(filiais["CNPJ_Matriz"]).issubset(grandes)
     assert filiais["CNPJ_Matriz"].nunique() == round(len(grandes) * 0.5)
+    assert novas["Data_Entrada"].eq("2026-09-30").all()
+
+    fonte_risco = primeiro["manifesto"]["sources"]["homologacoes_risco"]["path"]
+    riscos = pd.read_csv(primeiro["arquivo_manifesto"].parent / fonte_risco)
+    avaliacoes_iniciais = riscos.loc[riscos["CNPJ"].isin(novas["CNPJ"])]
+    assert len(avaliacoes_iniciais) == len(novas)
+    assert avaliacoes_iniciais["Data_Avaliacao"].eq("2026-09-30").all()
 
 
 def test_modulo_instalado_usa_raiz_de_dados_configurada_fora_do_checkout(tmp_path):
