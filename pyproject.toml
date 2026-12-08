@@ -17,6 +17,9 @@ dependencies = [
     "tzdata",
 ]
 
+[project.scripts]
+contract-platform = "contract_platform.cli:main"
+
 [dependency-groups]
 dev = [
     "pytest>=9.2.0",

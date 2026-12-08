@@ -1,15 +1,45 @@
 """Fachada compartilhada para submeter e consultar operações da plataforma."""
 
+import os
+import platform
+import sqlite3
 from datetime import date
+from importlib.metadata import PackageNotFoundError, version
 
-from .catalog import validar_id
-from .config import parametros_config
+from .analytics.resources import SQL_DIR, arquivos_sql
+from .catalog import Catalog, CatalogError, validar_id
+from .config import TIMEZONE, parametros_config
 from .etl_manifests import planejar
 from .etl_steps import dependencias, ordenar_etapas
 from .generate_raw import validar_config as validar_geracao
 from .jobs import JobQueue
 from .run_etl import preparar_etl
 from .update_raw import validar_config as validar_atualizacao
+
+
+def diagnosticar():
+    catalogo = Catalog(somente_leitura=True)
+    bibliotecas = {}
+    for nome in ("contract-platform", "duckdb", "pandas", "pyarrow"):
+        try:
+            bibliotecas[nome] = version(nome)
+        except PackageNotFoundError:
+            bibliotecas[nome] = None
+    ativa = None
+    if catalogo.database.is_file():
+        try:
+            ativa = catalogo.publicacao_ativa()["publication_id"]
+        except (CatalogError, OSError, sqlite3.Error) as erro:
+            ativa = {"error": str(erro)}
+    raiz = catalogo.paths.root
+    pasta_existente = next((pasta for pasta in (raiz, *raiz.parents) if pasta.is_dir()), raiz)
+    return {
+        "python": platform.python_version(), "platform": platform.system(),
+        "timezone": str(TIMEZONE), "data_root": str(raiz), "data_root_exists": raiz.is_dir(),
+        "data_root_writable": os.access(pasta_existente, os.W_OK), "catalog": str(catalogo.database),
+        "catalog_exists": catalogo.database.is_file(), "packages": bibliotecas,
+        "analytics_sql_files": len(arquivos_sql(SQL_DIR)), "active_publication": ativa,
+    }
 
 
 class Operacoes:
