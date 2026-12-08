@@ -107,6 +107,21 @@ referência preserva o último período financeiro publicado e a sua data.
 Nos arquivos legados, os indicadores existentes seguem a disponibilidade de
 1º de janeiro usada pelas avaliações anuais do gerador. A coluna opcional
 `Data_Disponibilidade_Financeira_<ano>` informa uma data específica do fornecedor.
+O ETL lê manifestos sem metadados financeiros como contrato financeiro 1.0,
+com exercícios de 2022 a 2026. No contrato 2.0, `financial_horizon.periods`
+declara cada exercício e sua data padrão de liberação. Os manifestos RAW e
+ETL registram a versão em `financial_contract_version`. O manifesto ETL
+também registra o último fechamento publicado em
+`latest_financial_period_end_date`.
+
+O calendário cobre o horizonte declarado. A fato financeira inclui
+observações do exercício disponíveis até a `as_of_date`. Exercícios
+futuros e sem observação são contabilizados na cobertura e ficam fora da
+fato. Um período com outros indicadores válidos pode ser publicado com
+receita nula, assim como um período com receita zero. As razões que
+precisam dessa receita ficam nulas. A data de fechamento fiscal continua
+sendo 31 de dezembro de cada exercício.
+
 O horizonte atual do gerador continua sendo 2022–2026. A parametrização desse
 horizonte está na [issue #60](https://github.com/BruBrunellis/contract-management-analytics-platform/issues/60).
 

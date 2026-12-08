@@ -12,6 +12,7 @@ import pandas as pd
 
 from .config import TIMEZONE
 from .contracts import MANIFEST_VERSION, RAW_MANIFEST_FILENAME, SOURCE_FILENAMES
+from .financial_horizon import VERSAO_FINANCEIRA, ler_horizonte_financeiro
 
 
 class RawSnapshotError(ValueError):
@@ -53,6 +54,7 @@ def gravar_snapshot(
     parametros=None,
     tipo="initial",
     update_summary=None,
+    horizonte_financeiro=None,
 ):
     """Materializa fontes completas e o manifesto imutável de um snapshot."""
     snapshot_dir = diretorio_snapshot(raw_dir, scenario_id, snapshot_id)
@@ -84,6 +86,9 @@ def gravar_snapshot(
         "parameters": parametros or {},
         "sources": arquivos,
     }
+    if horizonte_financeiro is not None:
+        manifesto["financial_contract_version"] = VERSAO_FINANCEIRA
+        manifesto["financial_horizon"] = horizonte_financeiro.serializar()
     if update_summary is not None:
         manifesto["update_summary"] = update_summary
     arquivo_manifesto = snapshot_dir / RAW_MANIFEST_FILENAME
@@ -99,6 +104,10 @@ def carregar_manifesto(caminho_manifesto, validar_hash=True):
     ausentes = campos.difference(dados)
     if ausentes:
         raise RawSnapshotError(f"Manifesto sem campos obrigatórios: {', '.join(sorted(ausentes))}.")
+    try:
+        ler_horizonte_financeiro(dados)
+    except ValueError as erro:
+        raise RawSnapshotError(str(erro)) from erro
     for nome in SOURCE_FILENAMES:
         if nome not in dados["sources"]:
             raise RawSnapshotError(f"Manifesto sem a fonte obrigatória: {nome}.")

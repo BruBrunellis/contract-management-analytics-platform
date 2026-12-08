@@ -10,7 +10,9 @@ from ..config import data_paths
 from ..contracts import nome_artefato_curated
 
 COLUNAS_LINHAGEM = ["source_file", "source_row_number", "load_date"]
-ANOS_FINANCEIROS = range(2022, 2027)
+from ..financial_horizon import HORIZONTE_LEGADO
+from .fact_fornecedor_financeiro import selecionar_indicadores_financeiros
+
 MAPEAMENTOS_DIRETOS = [
     {
         "entity": "dim_supplier",
@@ -108,7 +110,7 @@ def localizar_arquivo(tabela, identificador_lote, diretorio):
     return arquivo
 
 
-def carregar_fontes(identificador_lote, staging_dir=None, curated_dir=None, exceptions_dir=None):
+def carregar_fontes(identificador_lote, staging_dir=None, curated_dir=None, exceptions_dir=None, *, horizonte=HORIZONTE_LEGADO, as_of_date=None):
     """Carrega as fontes necessárias para conciliar o lote completo."""
     if staging_dir is None:
         staging_dir = data_paths().staging
@@ -122,35 +124,17 @@ def carregar_fontes(identificador_lote, staging_dir=None, curated_dir=None, exce
     for tabela, colunas in COLUNAS_CURATED.items():
         fontes[tabela] = pd.read_parquet(localizar_arquivo(tabela, identificador_lote, curated_dir), columns=colunas)
     empresas = pd.read_parquet(localizar_arquivo("stg_empresas", identificador_lote, staging_dir))
-    fontes["stg_empresas_financial"] = explodir_empresas_financeiro(empresas)
+    fontes["stg_empresas_financial"] = explodir_empresas_financeiro(empresas, horizonte=horizonte, as_of_date=as_of_date)
     for mapeamento in MAPEAMENTOS_DIRETOS:
         tabela = mapeamento["exceptions"]
         fontes[tabela] = pd.read_parquet(localizar_arquivo(tabela, identificador_lote, exceptions_dir))
     return fontes
 
 
-def explodir_empresas_financeiro(empresas):
-    """Produz a chave esperada da fato financeira para a reconciliação anual."""
-    colunas_requeridas = [f"faturamento_{ano}" for ano in ANOS_FINANCEIROS]
-    if not {"cnpj", *colunas_requeridas}.issubset(empresas.columns):
-        return pd.DataFrame(
-            {
-                "financial_snapshot_key": pd.Series(dtype="string"),
-                "gross_revenue": pd.Series(dtype="float64"),
-            }
-        )
-    periodos = []
-    for ano in ANOS_FINANCEIROS:
-        periodo = pd.DataFrame(
-            {
-                "financial_snapshot_key": (
-                    "FIN-" + empresas["cnpj"].astype("string") + f"-{ano}"
-                ),
-                "gross_revenue": pd.to_numeric(empresas[f"faturamento_{ano}"], errors="coerce"),
-            }
-        )
-        periodos.append(periodo)
-    return pd.concat(periodos, ignore_index=True)
+def explodir_empresas_financeiro(empresas, *, horizonte=HORIZONTE_LEGADO, as_of_date=None):
+    """Lê do staging as chaves e receitas esperadas na publicação."""
+    candidatos, _ = selecionar_indicadores_financeiros(empresas, horizonte, as_of_date)
+    return candidatos[["financial_snapshot_key", "gross_revenue"]]
 
 
 def total_monetario(valores):
@@ -333,6 +317,8 @@ def executar_reconciliacoes(
     min_match_rate=0.95,
     financial_tolerance=Decimal("0.00"),
     pipeline_run_id=None,
+    horizonte=HORIZONTE_LEGADO,
+    as_of_date=None,
 ):
     """Publica relatório e índice de exceções e devolve o resultado do quality gate."""
     if staging_dir is None:
@@ -342,7 +328,9 @@ def executar_reconciliacoes(
     if exceptions_dir is None:
         exceptions_dir = data_paths().curated_exceptions
     limiares = QualityThresholds(float(min_match_rate), Decimal(str(financial_tolerance)))
-    fontes = carregar_fontes(identificador_lote, staging_dir, curated_dir, exceptions_dir)
+    fontes = carregar_fontes(
+        identificador_lote, staging_dir, curated_dir, exceptions_dir, horizonte=horizonte, as_of_date=as_of_date,
+    )
     relatorio = aplicar_limiares(construir_reconciliacoes(fontes), limiares)
     indice_excecoes = construir_indice_excecoes(fontes, identificador_lote)
     relatorio.insert(0, "pipeline_run_id", pipeline_run_id or identificador_lote)

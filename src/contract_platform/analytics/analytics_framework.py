@@ -79,10 +79,16 @@ def literal_sql(valor):
 def criar_views_de_fonte(conexao, entrada):
     """Expõe Parquets curated como fontes internas das views analíticas."""
     for nome, arquivo in entrada.artifacts.items():
-        conexao.execute(
-            f"CREATE OR REPLACE VIEW src_{nome} AS "
-            f"SELECT * FROM read_parquet({literal_sql(arquivo.as_posix())});"
-        )
+        consulta = f"SELECT * FROM read_parquet({literal_sql(arquivo.as_posix())})"
+        if nome == "fact_supplier_financial":
+            colunas = {linha[0] for linha in conexao.execute(f"DESCRIBE {consulta}").fetchall()}
+            if "financial_available_date" not in colunas:
+                consulta = f"SELECT *, make_date(financial_year, 1, 1) AS financial_available_date FROM ({consulta})"
+            consulta = (
+                f"SELECT * REPLACE (CAST(financial_available_date AS DATE) AS financial_available_date) "
+                f"FROM ({consulta}) WHERE financial_available_date <= DATE {literal_sql(entrada.as_of_date)}"
+            )
+        conexao.execute(f"CREATE OR REPLACE VIEW src_{nome} AS {consulta};")
 
 
 def registrar_contexto(conexao, entrada):
@@ -96,12 +102,17 @@ def registrar_contexto(conexao, entrada):
             scenario_id VARCHAR NOT NULL,
             as_of_date DATE NOT NULL,
             etl_manifest_path VARCHAR NOT NULL,
-            curated_dir VARCHAR NOT NULL
+            curated_dir VARCHAR NOT NULL,
+            latest_financial_period_end_date DATE
         )
         """
     )
     conexao.execute(
-        "INSERT INTO analytics_run_context VALUES (?, ?, ?, ?, ?, ?)",
+        """
+        INSERT INTO analytics_run_context
+        SELECT ?, ?, ?, ?, ?, ?, max(make_date(financial_year, 12, 31))
+        FROM src_fact_supplier_financial
+        """,
         [
             entrada.pipeline_run_id,
             entrada.source_snapshot_id,

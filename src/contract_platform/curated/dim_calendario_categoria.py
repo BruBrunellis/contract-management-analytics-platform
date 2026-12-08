@@ -1,6 +1,7 @@
 """Publica dimensões curated compartilhadas de calendário e categoria."""
 
 import re
+from datetime import date
 from pathlib import Path
 
 import pandas as pd
@@ -133,12 +134,17 @@ def carregar_fontes(identificador_lote, staging_dir=None):
     return fontes
 
 
-def construir_dim_calendar(fontes):
+def construir_dim_calendar(fontes, *, horizonte=None):
     """Gera um calendário diário que cobre todas as datas presentes nas fontes do lote."""
     datas = []
     for tabela, colunas in COLUNAS_DE_DATA.items():
         for coluna in colunas:
             datas.append(pd.to_datetime(fontes[tabela][coluna], errors="coerce"))
+    if horizonte is not None:
+        inicio = date(horizonte.anos[0], 1, 1)
+        marcos = [inicio, horizonte.periodos[-1].fechamento]
+        marcos.extend(periodo.disponivel_em for periodo in horizonte.periodos)
+        datas.append(pd.to_datetime(pd.Series(marcos)))
     datas_presentes = pd.concat(datas, ignore_index=True).dropna()
     if datas_presentes.empty:
         raise ValueError("Não há datas válidas nas fontes staging para construir dim_calendar.")
@@ -229,14 +235,14 @@ def construir_dim_category(fontes):
     ]
 
 
-def executar_publicacao(identificador_lote, staging_dir=None, curated_dir=None):
+def executar_publicacao(identificador_lote, staging_dir=None, curated_dir=None, *, horizonte=None):
     """Publica dimensões compartilhadas de calendário e categoria para um lote."""
     if staging_dir is None:
         staging_dir = data_paths().staging
     if curated_dir is None:
         curated_dir = data_paths().curated
     fontes = carregar_fontes(identificador_lote, staging_dir)
-    dim_calendar = construir_dim_calendar(fontes)
+    dim_calendar = construir_dim_calendar(fontes, horizonte=horizonte)
     dim_category = construir_dim_category(fontes)
 
     curated_dir = Path(curated_dir)
