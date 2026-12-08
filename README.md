@@ -131,6 +131,25 @@ DuckDB usa o manifesto ETL emitido. Consulte o
 [contrato de atualização de cenários](docs/raw_snapshots.md) para conhecer as
 transições e a unidade de cada parâmetro.
 
+### Configurar o horizonte financeiro
+
+O cenário padrão usa 2022–2026. Para preparar 2027 com liberação em
+15/02/2027, gere um cenário com o horizonte ampliado.
+
+```powershell
+$cenario = "financeiro-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
+& $python -m contract_platform.generate_raw --scenario-id $cenario --seed 42 `
+  --data-referencia 2027-02-14 --ano-financeiro-inicial 2022 --ano-financeiro-final 2027 `
+  --disponibilidade-financeira '2027=2027-02-15'
+```
+
+`run_pipeline` aceita as mesmas opções. No arquivo JSON de configuração, use
+`horizonte_financeiro` com a estrutura de `financial_horizon` do manifesto.
+Use o manifesto gerado para atualizar a referência até a data de liberação
+e processar o filho. A atualização herda o horizonte do pai. O manifesto
+ETL e `analytics_run_context` exibem a referência do cenário e o último
+fechamento financeiro publicado.
+
 ### Usar o pacote instalado
 
 Na raiz do checkout, execute `uv sync --locked --no-dev --no-editable`. Use o

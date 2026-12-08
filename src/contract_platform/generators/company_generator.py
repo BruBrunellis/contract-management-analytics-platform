@@ -6,8 +6,8 @@ from datetime import datetime
 import pandas as pd
 
 from ..config import TIMEZONE, data_paths
+from ..financial_horizon import HORIZONTE_LEGADO, INDICADORES_FINANCEIROS, coluna_disponibilidade
 
-ANO_REFERENCIA = 2026
 ATIVIDADES = [
     "Tecnologia", "Serviços", "Comércio", "Inteligência", "Rede", "Logística",
     "Soluções", "Engenharia", "Consultoria",
@@ -121,10 +121,10 @@ def taxa_crescimento(cenario, estagio, *, rng=random):
     return rng.uniform(-0.02, 0.08)
 
 
-def gerar_indicadores_financeiros(capital, perfil, estagio, cenario, *, rng=random):
+def gerar_indicadores_financeiros(capital, perfil, estagio, cenario, *, rng=random, horizonte=HORIZONTE_LEGADO):
     """Gera receita, custos e lucro conectando produtividade e estrutura de pessoal."""
     faturamentos = [round(capital * fator_faturamento_inicial(estagio, cenario, rng=rng), 2)]
-    for _ in range(4):
+    for _ in horizonte.periodos[1:]:
         crescimento = taxa_crescimento(cenario, estagio, rng=rng) + rng.uniform(-0.025, 0.025)
         faturamentos.append(round(max(faturamentos[-1] * (1 + crescimento), 50_000), 2))
 
@@ -150,7 +150,17 @@ def _raiz_cnpj(cnpj):
     return "".join(filter(str.isdigit, cnpj))[:8]
 
 
-def gerar_empresa_matriz(cnpjs_existentes, *, rng=random, raizes_reservadas=None):
+def _ano_de_perfil(horizonte, data_referencia):
+    if data_referencia is None:
+        return horizonte.periodos[-1].ano
+    anos_liberados = (periodo.ano for periodo in horizonte.periodos if periodo.disponivel_em <= data_referencia)
+    return max(anos_liberados, default=horizonte.periodos[0].ano)
+
+
+def gerar_empresa_matriz(
+    cnpjs_existentes, *, rng=random, raizes_reservadas=None,
+    horizonte=HORIZONTE_LEGADO, data_referencia=None,
+):
     """Gera uma matriz com dimensões operacionais derivadas da receita."""
     if raizes_reservadas is None:
         raizes_reservadas = {_raiz_cnpj(cnpj) for cnpj in cnpjs_existentes}
@@ -164,15 +174,18 @@ def gerar_empresa_matriz(cnpjs_existentes, *, rng=random, raizes_reservadas=None
 
     atividade = rng.choice(ATIVIDADES)
     perfil = PERFIS_ATIVIDADE[atividade]
-    ano_fundacao = rng.randint(1970, ANO_REFERENCIA - 2)
-    idade = ANO_REFERENCIA - ano_fundacao
+    ano_perfil = _ano_de_perfil(horizonte, data_referencia)
+    ultima_fundacao = max(1, ano_perfil - 2)
+    ano_fundacao = rng.randint(min(1970, ultima_fundacao), ultima_fundacao)
+    idade = ano_perfil - ano_fundacao
     estagio = definir_estagio(idade)
     cenario = definir_cenario(idade, rng=rng)
     capital = round(rng.uniform(50_000, 8_000_000), 2)
     faturamentos, custos, folhas, lucros_brutos, juros, lucros_liquidos, receita_por_funcionario = gerar_indicadores_financeiros(
-        capital, perfil, estagio, cenario, rng=rng
+        capital, perfil, estagio, cenario, rng=rng, horizonte=horizonte
     )
-    total_funcionarios = max(1, round(faturamentos[-1] / receita_por_funcionario))
+    faturamento_perfil = faturamentos[ano_perfil - horizonte.periodos[0].ano]
+    total_funcionarios = max(1, round(faturamento_perfil / receita_por_funcionario))
     funcionarios_clt = round(total_funcionarios * rng.uniform(*perfil["clt"]))
 
     empresa = {
@@ -187,15 +200,15 @@ def gerar_empresa_matriz(cnpjs_existentes, *, rng=random, raizes_reservadas=None
         "Cenario_Financeiro": cenario,
         "Hierarquia": "Matriz",
         "Capital_Social": capital,
-        "Porte_Empresa": classificar_porte(faturamentos[-1]),
-        "Receita_Por_Funcionario": round(faturamentos[-1] / total_funcionarios, 2),
+        "Porte_Empresa": classificar_porte(faturamento_perfil),
+        "Receita_Por_Funcionario": round(faturamento_perfil / total_funcionarios, 2),
         "Num_Func_CLT": funcionarios_clt,
         "Num_Func_PJ": total_funcionarios - funcionarios_clt,
         "Num_Total_Func": total_funcionarios,
         "Processos_Trabalhistas": round(total_funcionarios * rng.uniform(0.0, 0.12)),
     }
     for ano, faturamento, custo, folha, lucro_bruto, juros_divida, lucro_liquido in zip(
-        range(2022, 2027), faturamentos, custos, folhas, lucros_brutos, juros, lucros_liquidos
+        horizonte.anos, faturamentos, custos, folhas, lucros_brutos, juros, lucros_liquidos
     ):
         empresa[f"Faturamento_{ano}"] = faturamento
         empresa[f"Custo_{ano}"] = custo
@@ -206,14 +219,15 @@ def gerar_empresa_matriz(cnpjs_existentes, *, rng=random, raizes_reservadas=None
     return empresa
 
 
-def gerar_filiais(matriz, *, rng=random):
+def gerar_filiais(matriz, *, rng=random, horizonte=HORIZONTE_LEGADO, data_referencia=None):
     """Gera de uma a três filiais, sempre menores que sua matriz."""
+    ano_perfil = _ano_de_perfil(horizonte, data_referencia)
     campos_monetarios = [
         "Capital_Social",
         *[
             f"{indicador}_{ano}"
-            for indicador in ("Faturamento", "Custo", "Custo_Folha", "Lucro_Bruto", "Juros_Divida", "Lucro_Liquido")
-            for ano in range(2022, 2027)
+            for indicador in INDICADORES_FINANCEIROS
+            for ano in horizonte.anos
         ],
     ]
     filiais = []
@@ -232,7 +246,7 @@ def gerar_filiais(matriz, *, rng=random):
             "Estagio_Empresa": matriz["Estagio_Empresa"],
             "Cenario_Financeiro": matriz["Cenario_Financeiro"],
             "Hierarquia": "Filial",
-            "Porte_Empresa": classificar_porte(matriz["Faturamento_2026"] * fator),
+            "Porte_Empresa": classificar_porte(matriz[f"Faturamento_{ano_perfil}"] * fator),
             "Receita_Por_Funcionario": matriz["Receita_Por_Funcionario"],
             "Num_Func_CLT": funcionarios_clt,
             "Num_Func_PJ": total_funcionarios - funcionarios_clt,
@@ -240,6 +254,10 @@ def gerar_filiais(matriz, *, rng=random):
             "Processos_Trabalhistas": round(matriz["Processos_Trabalhistas"] * fator),
         }
         filial.update({campo: round(matriz[campo] * fator, 2) for campo in campos_monetarios})
+        for ano in horizonte.anos:
+            coluna = coluna_disponibilidade(ano)
+            if coluna in matriz:
+                filial[coluna] = matriz[coluna]
         filiais.append(filial)
     return filiais
 
@@ -250,6 +268,8 @@ def gerar_tabela_empresas(
     *,
     rng=random,
     cnpjs_reservados=(),
+    horizonte=HORIZONTE_LEGADO,
+    data_referencia=None,
 ):
     """Gera matrizes e filiais conforme o percentual informado."""
     if qtd <= 0:
@@ -259,13 +279,20 @@ def gerar_tabela_empresas(
     cnpjs_existentes = set(cnpjs_reservados)
     raizes_reservadas = {_raiz_cnpj(cnpj) for cnpj in cnpjs_existentes}
     matrizes = [
-        gerar_empresa_matriz(cnpjs_existentes, rng=rng, raizes_reservadas=raizes_reservadas)
+        gerar_empresa_matriz(
+            cnpjs_existentes, rng=rng, raizes_reservadas=raizes_reservadas,
+            horizonte=horizonte, data_referencia=data_referencia,
+        )
         for _ in range(qtd)
     ]
     matrizes_grandes = [matriz for matriz in matrizes if matriz["Porte_Empresa"] == "Grande"]
     qtd_selecionadas = round(len(matrizes_grandes) * percentual_matrizes_grandes_com_filiais)
     selecionadas = rng.sample(matrizes_grandes, qtd_selecionadas)
-    filiais = [filial for matriz in selecionadas for filial in gerar_filiais(matriz, rng=rng)]
+    filiais = [
+        filial
+        for matriz in selecionadas
+        for filial in gerar_filiais(matriz, rng=rng, horizonte=horizonte, data_referencia=data_referencia)
+    ]
     return pd.DataFrame([*matrizes, *filiais])
 
 

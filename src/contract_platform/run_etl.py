@@ -17,6 +17,7 @@ from .curated import (
     facts_risco_renovacao,
     reconciliacoes_curated,
 )
+from .financial_horizon import VERSAO_FINANCEIRA, VERSAO_FINANCEIRA_LEGADA, ler_horizonte_financeiro
 from .raw_snapshot_framework import carregar_manifesto
 from .staging import (
     stg_aditamentos,
@@ -51,6 +52,7 @@ def executar_etl(
     """Materializa um processamento isolado a partir das fontes do manifesto."""
     caminho_manifesto = Path(caminho_manifesto).resolve()
     raw_manifest = carregar_manifesto(caminho_manifesto)
+    horizonte = ler_horizonte_financeiro(raw_manifest)
     snapshot_id = raw_manifest["snapshot_id"]
     pipeline_run_id = pipeline_run_id or novo_pipeline_run_id(snapshot_id)
     if staging_root is None or curated_root is None:
@@ -72,7 +74,8 @@ def executar_etl(
     data_referencia = date.fromisoformat(raw_manifest["as_of_date"])
 
     empresas = stg_empresas.executar_staging(
-        fontes["empresas"], snapshot_id, data_referencia, staging_dir, staging_exceptions_dir
+        fontes["empresas"], snapshot_id, data_referencia, staging_dir, staging_exceptions_dir,
+        horizonte=horizonte,
     )
     fornecedores = dim_fornecedores.executar_publicacao(
         empresas["arquivo_staging"], snapshot_id, curated_dir, curated_exceptions_dir
@@ -91,9 +94,12 @@ def executar_etl(
         fontes["pagamentos"], snapshot_id, data_referencia, staging_dir, staging_exceptions_dir,
         contratos["arquivo_staging"],
     )
-    compartilhadas = dim_calendario_categoria.executar_publicacao(snapshot_id, staging_dir, curated_dir)
+    compartilhadas = dim_calendario_categoria.executar_publicacao(
+        snapshot_id, staging_dir, curated_dir, horizonte=horizonte,
+    )
     financeiro_fornecedores = fact_fornecedor_financeiro.executar_publicacao(
-        snapshot_id, staging_dir, curated_dir, curated_exceptions_dir
+        snapshot_id, staging_dir, curated_dir, curated_exceptions_dir,
+        horizonte=horizonte, as_of_date=data_referencia,
     )
     contratos_gastos = dim_contratos_gastos.executar_publicacao(
         snapshot_id, staging_dir, curated_dir, curated_exceptions_dir
@@ -109,6 +115,8 @@ def executar_etl(
         min_curated_match_rate,
         financial_reconciliation_tolerance,
         pipeline_run_id=pipeline_run_id,
+        horizonte=horizonte,
+        as_of_date=data_referencia,
     )
     for resultado in [
         empresas,
@@ -129,6 +137,14 @@ def executar_etl(
         "scenario_id": raw_manifest["scenario_id"],
         "raw_manifest": str(caminho_manifesto),
         "as_of_date": raw_manifest["as_of_date"],
+        "financial_contract_version": VERSAO_FINANCEIRA,
+        "source_financial_contract_version": raw_manifest.get(
+            "financial_contract_version", VERSAO_FINANCEIRA_LEGADA
+        ),
+        "financial_horizon": horizonte.serializar(),
+        "latest_financial_period_end_date": (
+            financeiro_fornecedores["manifesto"]["latest_financial_period_end_date"]
+        ),
         "directories": {"staging": str(staging_dir), "curated": str(curated_dir)},
         "staging": {
             "empresas": empresas["manifesto"],

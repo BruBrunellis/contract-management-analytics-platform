@@ -6,6 +6,7 @@ from pathlib import Path
 import pandas as pd
 
 from ..config import data_paths
+from ..financial_horizon import HORIZONTE_LEGADO, INDICADORES_FINANCEIROS, coluna_disponibilidade
 from .staging_framework import (
     adicionar_erro,
     adicionar_linhagem,
@@ -28,16 +29,9 @@ RENOMEAR_COLUNAS = {
     "Num_Total_Func": "num_total_func",
     "Processos_Trabalhistas": "processos_trabalhistas",
 }
-COLUNAS_FINANCEIRAS = [
-    "capital_social",
-    *[
-        f"{indicador}_{ano}"
-        for indicador in ("faturamento", "custo", "lucro_bruto", "juros_divida", "lucro_liquido")
-        for ano in range(2022, 2027)
-    ],
-]
 COLUNAS_INTEIRAS = ["num_func_clt", "num_func_pj", "num_total_func", "processos_trabalhistas"]
-COLUNAS_COMPARAR_MATRIZ = [*COLUNAS_FINANCEIRAS, "num_total_func"]
+COLUNAS_NUMERICAS = ["capital_social", *COLUNAS_INTEIRAS]
+COLUNAS_COMPARAR_MATRIZ = ["capital_social", "num_total_func"]
 
 
 def normalizar_identificador(valor):
@@ -52,7 +46,9 @@ def localizar_arquivo_empresas():
     return localizar_arquivo_versionado(data_paths().raw, "empresas_*.csv", "empresas")
 
 
-def preparar_dataframe(arquivo_origem, data_carga=None, identificador_lote=None):
+def preparar_dataframe(
+    arquivo_origem, data_carga=None, identificador_lote=None, *, horizonte=HORIZONTE_LEGADO,
+):
     """Lê a origem, padroniza nomes, tipos e colunas de linhagem."""
     bruto = pd.read_csv(
         arquivo_origem,
@@ -66,11 +62,40 @@ def preparar_dataframe(arquivo_origem, data_carga=None, identificador_lote=None)
         df[coluna] = df[coluna].map(normalizar_identificador).astype("string")
     for coluna in ("razao_social", "hierarquia", "porte_empresa"):
         df[coluna] = df[coluna].astype("string").str.strip()
-    for coluna in COLUNAS_FINANCEIRAS:
-        df[coluna] = pd.to_numeric(df[coluna], errors="coerce")
+    df["capital_social"] = pd.to_numeric(df["capital_social"], errors="coerce")
     for coluna in COLUNAS_INTEIRAS:
         df[coluna] = pd.to_numeric(df[coluna], errors="coerce").astype("Int64")
+    df = preparar_indicadores_financeiros(df, horizonte)
     return adicionar_linhagem(df, arquivo_origem, data_carga, identificador_lote)
+
+
+def preparar_indicadores_financeiros(df, horizonte):
+    """Tipa indicadores e isola problemas financeiros no exercício correspondente."""
+    matriz = df["hierarquia"].eq("Matriz") & ~df["cnpj"].duplicated(keep=False)
+    filial = df["hierarquia"].eq("Filial")
+    ausentes = pd.Series(pd.NA, index=df.index, dtype="string")
+    colunas = {}
+    for periodo in horizonte.periodos:
+        ano = periodo.ano
+        erros = pd.Series("", index=df.index, dtype="string")
+        coluna = coluna_disponibilidade(ano).lower()
+        origem = df.get(coluna, ausentes)
+        datas = pd.to_datetime(origem, format="%Y-%m-%d", errors="coerce")
+        adicionar_erro(erros, origem.notna() & datas.isna(), "disponibilidade financeira inválida")
+        colunas[coluna] = datas.fillna(pd.Timestamp(periodo.disponivel_em)).dt.date
+        for indicador in INDICADORES_FINANCEIROS:
+            coluna = f"{indicador.lower()}_{ano}"
+            origem = df.get(coluna, ausentes)
+            valores = pd.to_numeric(origem, errors="coerce").astype("Float64")
+            invalidos = origem.notna() & (valores.isna() | valores.isin([float("inf"), -float("inf")]))
+            adicionar_erro(erros, invalidos, f"{coluna} inválido")
+            valores = valores.mask(invalidos)
+            valores_matriz = pd.Series(valores[matriz].array, index=df.loc[matriz, "cnpj"])
+            referencia = df["cnpj_matriz"].map(valores_matriz)
+            adicionar_erro(erros, filial & valores.gt(referencia).fillna(False), f"{coluna} maior que o valor da matriz")
+            colunas[coluna] = valores
+        colunas[f"erro_financeiro_{ano}"] = erros
+    return pd.concat([df.drop(columns=list(colunas), errors="ignore"), pd.DataFrame(colunas)], axis=1)
 
 
 def validar_empresas(df):
@@ -87,7 +112,7 @@ def validar_empresas(df):
     adicionar_erro(erros, ~df["hierarquia"].isin(["Matriz", "Filial"]), "hierarquia inválida")
     adicionar_erro(erros, ~df["porte_empresa"].isin(["Microempresa", "Pequeno", "Médio", "Grande"]), "porte_empresa inválido")
 
-    for coluna in [*COLUNAS_FINANCEIRAS, *COLUNAS_INTEIRAS]:
+    for coluna in COLUNAS_NUMERICAS:
         adicionar_erro(erros, df[coluna].isna(), f"{coluna} ausente ou inválido")
         adicionar_erro(erros, df[coluna].lt(0), f"{coluna} não pode ser negativo")
     adicionar_erro(
@@ -125,6 +150,8 @@ def executar_staging(
     data_carga=None,
     staging_dir=None,
     exceptions_dir=None,
+    *,
+    horizonte=HORIZONTE_LEGADO,
 ):
     """Executa a transformação RAW → STAGING de empresas."""
     if staging_dir is None:
@@ -132,7 +159,7 @@ def executar_staging(
     if exceptions_dir is None:
         exceptions_dir = data_paths().staging_exceptions
     arquivo_origem = arquivo_origem or localizar_arquivo_empresas()
-    df = preparar_dataframe(arquivo_origem, data_carga, identificador_lote)
+    df = preparar_dataframe(arquivo_origem, data_carga, identificador_lote, horizonte=horizonte)
     erros = validar_empresas(df)
     df["validation_errors"] = erros
 

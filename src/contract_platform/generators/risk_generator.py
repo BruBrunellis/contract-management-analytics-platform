@@ -7,8 +7,14 @@ import pandas as pd
 from dateutil.relativedelta import relativedelta
 
 from ..config import TIMEZONE, data_paths
+from ..financial_horizon import HORIZONTE_LEGADO, coluna_disponibilidade
 
-ANOS_AVALIACAO = range(2022, 2027)
+COLUNAS_RISCO = (
+    "Id_Avaliacao_Risco", "CNPJ", "Data_Avaliacao", "Data_Ultima_Homologacao", "Data_Expiracao",
+    "Resultado_Homologacao", "Status_Homologacao", "Risco_Financeiro", "Risco_Trabalhista",
+    "Rating_Credito", "Risco_Final", "Indice_Juros_Sobre_Receita", "Tendencia_Faturamento",
+    "Margem_Liquida", "Indice_Processos_Trabalhistas",
+)
 
 
 def localizar_arquivo_empresas():
@@ -93,28 +99,39 @@ def _numero(empresa, campo):
     return valor if isfinite(valor) else None
 
 
-def faturamento_disponivel(empresa, data_evento, ano):
-    """Retorna o faturamento do exercício publicado até o evento, inclusive zero."""
-    publicada = empresa.get(f"Data_Disponibilidade_Financeira_{ano}")
-    # O RAW legado disponibiliza seus exercícios nas avaliações anuais de 1º de janeiro.
-    disponivel_em = (
-        date(ano, 1, 1) if pd.isna(publicada) or publicada == ""
-        else date.fromisoformat(str(publicada))
-    )
-    if disponivel_em <= data_evento:
-        return _numero(empresa, f"Faturamento_{ano}")
+def data_disponibilidade(empresa, periodo):
+    publicada = empresa.get(coluna_disponibilidade(periodo.ano))
+    if pd.isna(publicada) or publicada == "":
+        return periodo.disponivel_em
+    try:
+        return date.fromisoformat(str(publicada))
+    except ValueError:
+        return None
+
+
+def faturamento_disponivel(empresa, data_evento, ano, *, horizonte=HORIZONTE_LEGADO):
+    """Retorna o faturamento do exercício liberado até o evento, inclusive zero."""
+    periodo = horizonte.periodo(ano)
+    if periodo is not None:
+        disponivel_em = data_disponibilidade(empresa, periodo)
+        if disponivel_em is not None and disponivel_em <= data_evento:
+            return _numero(empresa, f"Faturamento_{ano}")
     return None
 
 
-def avaliar_risco_na_data(empresa, data_evento, identificador):
+def avaliar_risco_na_data(empresa, data_evento, identificador, *, horizonte=HORIZONTE_LEGADO, ano=None):
     """Calcula uma avaliação ou devolve o motivo da falta de insumos."""
-    ano = data_evento.year
-    faturamento = faturamento_disponivel(empresa, data_evento, ano)
+    ano = data_evento.year if ano is None else ano
+    return _avaliar_exercicio(empresa, ano, data_evento, data_evento, identificador, horizonte)
+
+
+def _avaliar_exercicio(empresa, ano, data_evento, data_referencia, identificador, horizonte):
+    faturamento = faturamento_disponivel(empresa, data_evento, ano, horizonte=horizonte)
     if faturamento is None:
         return None, "faturamento_indisponivel"
     if faturamento <= 0:
         return None, "faturamento_sem_base_para_indices"
-    anterior = faturamento_disponivel(empresa, data_evento, ano - 1) if ano > 1 else None
+    anterior = faturamento_disponivel(empresa, data_evento, ano - 1, horizonte=horizonte)
     juros = _numero(empresa, f"Juros_Divida_{ano}")
     lucro = _numero(empresa, f"Lucro_Liquido_{ano}")
     processos = _numero(empresa, "Processos_Trabalhistas")
@@ -125,27 +142,26 @@ def avaliar_risco_na_data(empresa, data_evento, identificador):
     if anterior is not None and anterior <= 0:
         return None, "faturamento_anterior_sem_base_para_tendencia"
     return _montar_avaliacao(
-        empresa, identificador, data_evento, data_evento,
+        empresa, identificador, data_evento, data_referencia,
         faturamento, anterior if anterior is not None else faturamento, juros, lucro,
     ), None
 
 
-def gerar_homologacoes_risco(df_empresas, data_referencia=None):
-    """Cria uma avaliação anual por empresa, usando os indicadores daquele ano."""
+def gerar_homologacoes_risco(df_empresas, data_referencia=None, *, horizonte=HORIZONTE_LEGADO):
+    """Cria avaliações usando os indicadores liberados de cada fornecedor."""
     data_referencia = data_referencia or datetime.now(TIMEZONE).date()
     registros = []
-    for _, empresa in df_empresas.iterrows():
-        for ano in ANOS_AVALIACAO:
-            faturamento = float(empresa[f"Faturamento_{ano}"])
-            anterior = faturamento if ano == 2022 else float(
-                empresa.get(f"Faturamento_{ano - 1}", faturamento)
+    for empresa in df_empresas.to_dict("records"):
+        for periodo in horizonte.periodos:
+            data_avaliacao = data_disponibilidade(empresa, periodo)
+            if data_avaliacao is None or data_avaliacao > data_referencia:
+                continue
+            registro, _ = _avaliar_exercicio(
+                empresa, periodo.ano, data_avaliacao, data_referencia, len(registros) + 1, horizonte,
             )
-            registros.append(_montar_avaliacao(
-                empresa, len(registros) + 1, date(ano, 1, 1), data_referencia,
-                faturamento, anterior, float(empresa[f"Juros_Divida_{ano}"]),
-                float(empresa[f"Lucro_Liquido_{ano}"]),
-            ))
-    return pd.DataFrame(registros)
+            if registro is not None:
+                registros.append(registro)
+    return pd.DataFrame(registros, columns=COLUNAS_RISCO)
 
 
 def main():

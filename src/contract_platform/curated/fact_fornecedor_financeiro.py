@@ -9,22 +9,10 @@ import pandas as pd
 
 from ..config import data_paths
 from ..contracts import nome_artefato_curated
+from ..financial_horizon import HORIZONTE_LEGADO, INDICADORES_FINANCEIROS, coluna_disponibilidade
 
-ANOS_FINANCEIROS = range(2022, 2027)
-MEDIDAS_FINANCEIRAS = {
-    "faturamento": "gross_revenue",
-    "custo": "total_cost",
-    "custo_folha": "payroll_cost",
-    "lucro_bruto": "gross_profit",
-    "juros_divida": "debt_interest",
-    "lucro_liquido": "net_income",
-}
 COLUNAS_LINHAGEM = ["source_file", "source_row_number", "load_date", "batch_id"]
-COLUNAS_EMPRESAS = [
-    "cnpj",
-    *[f"{origem}_{ano}" for origem in MEDIDAS_FINANCEIRAS for ano in ANOS_FINANCEIROS],
-    *COLUNAS_LINHAGEM,
-]
+MEDIDAS_FINANCEIRAS = tuple(INDICADORES_FINANCEIROS.values())
 
 
 def localizar_arquivo(tabela, identificador_lote, diretorio):
@@ -41,7 +29,7 @@ def carregar_fontes(identificador_lote, staging_dir=None, curated_dir=None):
     if curated_dir is None:
         curated_dir = data_paths().curated
     arquivos = {
-        "empresas": ("stg_empresas", staging_dir, COLUNAS_EMPRESAS),
+        "empresas": ("stg_empresas", staging_dir, None),
         "fornecedores": (
             "dim_supplier",
             curated_dir,
@@ -66,16 +54,24 @@ def adicionar_erro(erros, mascara, mensagem):
     )
 
 
-def explodir_indicadores_financeiros(empresas):
-    """Transforma os indicadores anuais em uma linha por fornecedor e ano fiscal."""
+def explodir_indicadores_financeiros(empresas, horizonte=HORIZONTE_LEGADO):
+    """Normaliza a fonte para uma observação por CNPJ e exercício configurado."""
     periodos = []
-    for ano in ANOS_FINANCEIROS:
-        periodo = empresas[["cnpj", *COLUNAS_LINHAGEM]].copy()
-        periodo["financial_year"] = ano
-        periodo["financial_period_end_date"] = date(ano, 12, 31)
-        for origem, destino in MEDIDAS_FINANCEIRAS.items():
-            periodo[destino] = pd.to_numeric(empresas[f"{origem}_{ano}"], errors="coerce")
-        periodos.append(periodo)
+    ausentes = pd.Series(pd.NA, index=empresas.index)
+    for periodo in horizonte.periodos:
+        ano = periodo.ano
+        observacoes = empresas.reindex(columns=["cnpj", *COLUNAS_LINHAGEM]).copy()
+        observacoes["financial_year"] = ano
+        observacoes["financial_period_end_date"] = periodo.fechamento
+        coluna = coluna_disponibilidade(ano).lower()
+        datas = pd.to_datetime(empresas.get(coluna, ausentes), errors="coerce")
+        observacoes["financial_available_date"] = datas.fillna(pd.Timestamp(periodo.disponivel_em))
+        erro = empresas.get(f"erro_financeiro_{ano}", ausentes)
+        observacoes["curated_validation_errors"] = erro.astype("string").fillna("")
+        for origem, destino in INDICADORES_FINANCEIROS.items():
+            bruto = empresas.get(f"{origem.lower()}_{ano}", ausentes)
+            observacoes[destino] = pd.to_numeric(bruto, errors="coerce").astype("Float64")
+        periodos.append(observacoes)
     resultado = pd.concat(periodos, ignore_index=True)
     resultado["financial_snapshot_key"] = (
         "FIN-" + resultado["cnpj"].astype("string") + "-" + resultado["financial_year"].astype("string")
@@ -83,9 +79,30 @@ def explodir_indicadores_financeiros(empresas):
     return resultado
 
 
-def construir_fact_supplier_financial(fontes):
+def selecionar_indicadores_financeiros(empresas, horizonte, as_of_date):
+    """Seleciona os períodos conhecidos no corte sem confundir nulo com zero."""
+    periodos = explodir_indicadores_financeiros(empresas, horizonte)
+    observados = (
+        periodos[list(MEDIDAS_FINANCEIRAS)].notna().any(axis=1)
+        | periodos["curated_validation_errors"].ne("")
+    )
+    conhecidos = periodos.loc[observados]
+    liberados = conhecidos if as_of_date is None else conhecidos.loc[
+        conhecidos["financial_available_date"].le(pd.Timestamp(as_of_date))
+    ]
+    return liberados, {
+        "unobserved_row_count": len(periodos) - len(conhecidos),
+        "future_row_count": len(conhecidos) - len(liberados),
+    }
+
+
+def construir_fact_supplier_financial(fontes, *, horizonte=HORIZONTE_LEGADO, as_of_date=None):
     """Resolve fatos anuais contra fornecedor e calendário, isolando exceções."""
-    fatos = explodir_indicadores_financeiros(fontes["empresas"])
+    candidatos, _ = selecionar_indicadores_financeiros(fontes["empresas"], horizonte, as_of_date)
+    return _resolver_fato(candidatos, fontes)
+
+
+def _resolver_fato(fatos, fontes):
     fornecedores = fontes["fornecedores"].rename(
         columns={
             "supplier_key": "resolved_supplier_key",
@@ -102,7 +119,7 @@ def construir_fact_supplier_financial(fontes):
     chaves_calendario = fontes["calendario"].set_index("calendar_date")["calendar_key"]
     fatos["financial_period_calendar_key"] = fatos["financial_period_end_date"].map(chaves_calendario)
 
-    erros = pd.Series("", index=fatos.index, dtype="string")
+    erros = fatos["curated_validation_errors"].copy()
     adicionar_erro(
         erros,
         fatos["financial_snapshot_key"].duplicated(keep=False),
@@ -114,8 +131,9 @@ def construir_fact_supplier_financial(fontes):
         fatos["financial_period_calendar_key"].isna(),
         "financial_period_end_date não encontrado em dim_calendar",
     )
-    for coluna in MEDIDAS_FINANCEIRAS.values():
-        adicionar_erro(erros, fatos[coluna].isna(), f"{coluna} ausente ou inválida")
+    for coluna in MEDIDAS_FINANCEIRAS:
+        if coluna != "gross_revenue":
+            adicionar_erro(erros, fatos[coluna].isna(), f"{coluna} ausente ou inválida")
         adicionar_erro(erros, fatos[coluna].lt(0).fillna(False), f"{coluna} não pode ser negativa")
     adicionar_erro(
         erros,
@@ -153,15 +171,16 @@ def construir_fact_supplier_financial(fontes):
         "economic_group_key",
         "financial_period_calendar_key",
         "financial_year",
-        *MEDIDAS_FINANCEIRAS.values(),
+        "financial_available_date",
+        *MEDIDAS_FINANCEIRAS,
         *COLUNAS_LINHAGEM,
     ]
     return resolvidos[colunas], excecoes
 
 
-def construir_cobertura(empresas, fato, excecoes):
+def construir_cobertura(candidatos, fato, excecoes):
     """Comprova que cada combinação fornecedor-ano foi publicada ou explicada."""
-    esperados = len(empresas) * len(ANOS_FINANCEIROS)
+    esperados = len(candidatos)
     return {
         "source_row_count": esperados,
         "fact_row_count": len(fato),
@@ -175,6 +194,9 @@ def executar_publicacao(
     staging_dir=None,
     curated_dir=None,
     exceptions_dir=None,
+    *,
+    horizonte=HORIZONTE_LEGADO,
+    as_of_date=None,
 ):
     """Publica a fato financeira anual e suas exceções para um lote curated."""
     if staging_dir is None:
@@ -184,8 +206,11 @@ def executar_publicacao(
     if exceptions_dir is None:
         exceptions_dir = data_paths().curated_exceptions
     fontes = carregar_fontes(identificador_lote, staging_dir, curated_dir)
-    fato, excecoes = construir_fact_supplier_financial(fontes)
-    cobertura = construir_cobertura(fontes["empresas"], fato, excecoes)
+    candidatos, indisponiveis = selecionar_indicadores_financeiros(fontes["empresas"], horizonte, as_of_date)
+    fato, excecoes = _resolver_fato(candidatos, fontes)
+    cobertura = construir_cobertura(candidatos, fato, excecoes)
+    cobertura.update(indisponiveis)
+    ultimo = date(int(fato["financial_year"].max()), 12, 31).isoformat() if not fato.empty else None
     if not cobertura["is_reconciled"]:
         raise ValueError("A cobertura entre stg_empresas, fato financeira e exceções falhou.")
 
@@ -209,6 +234,7 @@ def executar_publicacao(
             "batch_id": identificador_lote,
             "tables": {"fact_supplier_financial": {"row_count": len(fato)}},
             "financial_coverage": cobertura,
+            "latest_financial_period_end_date": ultimo,
         },
     }
 

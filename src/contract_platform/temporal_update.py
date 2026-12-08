@@ -10,6 +10,7 @@ from itertools import count
 import pandas as pd
 from dateutil.relativedelta import relativedelta
 
+from .financial_horizon import HORIZONTE_LEGADO
 from .generators import company_generator, contract_generator, risk_generator
 from .generators.spending_generator import CENTROS_CUSTO_POR_CATEGORIA
 from .raw_snapshot_framework import RawSnapshotError
@@ -59,6 +60,7 @@ def _aprovada(avaliacao, dia):
 @dataclass
 class _Dia:
     avaliacoes: list = field(default_factory=list)
+    primeiras_avaliacoes: dict = field(default_factory=dict)
     reavaliacoes: set = field(default_factory=set)
     transicoes: set = field(default_factory=set)
     inicios: set = field(default_factory=set)
@@ -126,12 +128,13 @@ def _ordenar_aditamento(evento):
 
 
 class _AtualizacaoTemporal:
-    def __init__(self, fontes, data_pai, config, rng):
+    def __init__(self, fontes, data_pai, config, rng, horizonte):
         self.fontes = fontes
         self.de = data_pai
         self.ate = config.data_referencia
         self.config = config
         self.rng = rng
+        self.horizonte = horizonte
         self.registros = {nome: df.to_dict("records") for nome, df in fontes.items()}
         self.empresas = {linha["CNPJ"]: linha for linha in self.registros["empresas"]}
         self.contratos = {}
@@ -189,6 +192,14 @@ class _AtualizacaoTemporal:
                 self._dia(dia).avaliacoes.append(avaliacao)
             if dia <= self.ate:
                 self._acompanhar_expiracao(avaliacao)
+
+        for cnpj, empresa in self.empresas.items():
+            if cnpj in self.ultimas:
+                continue
+            for periodo in self.horizonte.periodos:
+                dia = risk_generator.data_disponibilidade(empresa, periodo)
+                if dia is not None and self.de < dia <= self.ate:
+                    self._dia(dia).primeiras_avaliacoes[cnpj] = periodo.ano
 
         for linha in self.registros["contratos"]:
             contrato = self._registrar_contrato(linha)
@@ -252,6 +263,8 @@ class _AtualizacaoTemporal:
             self.config.percentual_matrizes_grandes_com_filiais,
             rng=self.rng,
             cnpjs_reservados=antigas["CNPJ"],
+            horizonte=self.horizonte,
+            data_referencia=dia,
         ).to_dict("records")
         for empresa in novas:
             empresa["Data_Entrada"] = dia.isoformat()
@@ -259,9 +272,9 @@ class _AtualizacaoTemporal:
         self.registros["empresas"].extend(novas)
         return sorted(empresa["CNPJ"] for empresa in novas)
 
-    def _avaliar(self, cnpj, dia, tipo):
+    def _avaliar(self, cnpj, dia, tipo, *, ano=None):
         avaliacao, motivo = risk_generator.avaliar_risco_na_data(
-            self.empresas[cnpj], dia, next(self.ids_risco)
+            self.empresas[cnpj], dia, next(self.ids_risco), horizonte=self.horizonte, ano=ano,
         )
         if avaliacao is None:
             self.sem_avaliacao.append({
@@ -278,9 +291,11 @@ class _AtualizacaoTemporal:
         avaliacoes = sorted(agenda.avaliacoes, key=lambda av: (av["CNPJ"], av["Id_Avaliacao_Risco"]))
         for avaliacao in avaliacoes:
             self._registrar_avaliacao(avaliacao)
-        for cnpj in sorted(novas.union(agenda.reavaliacoes)):
-            if cnpj in novas:
+        for cnpj in sorted(novas.union(agenda.reavaliacoes, agenda.primeiras_avaliacoes)):
+            ano = None
+            if cnpj in novas or (cnpj not in self.ultimas and cnpj in agenda.primeiras_avaliacoes):
                 tipo = "initial"
+                ano = agenda.primeiras_avaliacoes.get(cnpj)
             else:
                 atual = self.ultimas.get(cnpj)
                 if (
@@ -292,7 +307,7 @@ class _AtualizacaoTemporal:
                 if self.rng.random() >= self.config.probabilidade_reavaliacao_risco:
                     continue
                 tipo = "reassessment"
-            nova = self._avaliar(cnpj, dia, tipo)
+            nova = self._avaliar(cnpj, dia, tipo, ano=ano)
             if nova is not None:
                 avaliacoes.append(nova)
         return avaliacoes
@@ -431,7 +446,9 @@ class _AtualizacaoTemporal:
             avaliacao = self.ultimas.get(cnpj)
             if not _aprovada(avaliacao, dia):
                 continue
-            faturamento = risk_generator.faturamento_disponivel(empresa, dia, dia.year)
+            faturamento = risk_generator.faturamento_disponivel(
+                empresa, dia, dia.year, horizonte=self.horizonte,
+            )
             if (
                 faturamento is None or faturamento <= 0
                 or self.rng.random() >= self.config.probabilidade_novos_contratos
@@ -549,9 +566,9 @@ class _AtualizacaoTemporal:
         return fontes, self.sem_avaliacao
 
 
-def evoluir_fontes(fontes, data_pai, config, rng):
+def evoluir_fontes(fontes, data_pai, config, rng, *, horizonte=HORIZONTE_LEGADO):
     """Executa a janela temporal em memória, antes de gravar qualquer artefato."""
-    return _AtualizacaoTemporal(fontes, data_pai, config, rng).executar()
+    return _AtualizacaoTemporal(fontes, data_pai, config, rng, horizonte).executar()
 
 
 def resumir_alteracoes(pai, filho, sem_avaliacao):

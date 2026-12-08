@@ -107,8 +107,29 @@ referência preserva o último período financeiro publicado e a sua data.
 Nos arquivos legados, os indicadores existentes seguem a disponibilidade de
 1º de janeiro usada pelas avaliações anuais do gerador. A coluna opcional
 `Data_Disponibilidade_Financeira_<ano>` informa uma data específica do fornecedor.
-O horizonte atual do gerador continua sendo 2022–2026. A parametrização desse
-horizonte está na [issue #60](https://github.com/BruBrunellis/contract-management-analytics-platform/issues/60).
+O ETL lê manifestos sem metadados financeiros como contrato financeiro 1.0,
+com exercícios de 2022 a 2026. No contrato 2.0, `financial_horizon.periods`
+declara cada exercício e sua data padrão de liberação. Os manifestos RAW e
+ETL registram a versão em `financial_contract_version`. O manifesto ETL
+também registra o último fechamento publicado em
+`latest_financial_period_end_date`.
+
+O calendário cobre o horizonte declarado. A fato financeira inclui
+observações do exercício disponíveis até a `as_of_date`. Exercícios
+futuros e sem observação são contabilizados na cobertura e ficam fora da
+fato. Um período com outros indicadores válidos pode ser publicado com
+receita nula, assim como um período com receita zero. As razões que
+precisam dessa receita ficam nulas. A data de fechamento fiscal continua
+sendo 31 de dezembro de cada exercício.
+
+O horizonte padrão do gerador é 2022–2026. A criação de cenários aceita um
+intervalo diferente e datas de liberação por exercício. O filho herda o
+horizonte, inclusive quando o pai usa o contrato legado. Avançar a referência
+libera valores já preparados para o exercício, quando chega a data
+configurada. Os anos fora do horizonte permanecem sem indicadores.
+Se o fornecedor ainda não tiver avaliação, a primeira liberação de dados
+suficientes permite registrar sua avaliação no dia da liberação.
+Consulte o [exemplo de configuração](../README.md#configurar-o-horizonte-financeiro).
 
 O contrato analítico da carteira ativa usa a última receita publicada no
 snapshot e identifica sua data, conforme a
@@ -136,3 +157,8 @@ saldo e o consumo do filho em `metric_contract_snapshot()` conciliaram com
 Duas atualizações com a mesma seed produziram os mesmos hashes dos cinco
 CSVs e o mesmo resumo de alterações. O manifesto e os cinco CSVs do pai
 mantiveram os hashes SHA-256.
+
+Com o horizonte estendido e a liberação de 2027 configurada para 15/02,
+um snapshot de 14/02/2027 publicou dados até o fechamento de 2026. A
+atualização para 15/02 publicou o exercício de 2027 no DuckDB. Um
+snapshot legado avançado para 2027 continuou com o fechamento de 2026.

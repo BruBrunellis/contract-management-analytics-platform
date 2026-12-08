@@ -7,6 +7,8 @@ import pandas as pd
 from dateutil.relativedelta import relativedelta
 
 from ..config import TIMEZONE, data_paths
+from ..financial_horizon import HORIZONTE_LEGADO
+from .risk_generator import faturamento_disponivel
 
 PROBABILIDADE_OUTLIER = 0.10
 PROBABILIDADE_APORTE = 0.35
@@ -34,6 +36,11 @@ ESCOPOS_POR_ATIVIDADE = {
     "Comércio": ["Aquisição de Equipamentos", "Serviços de Logística"],
     "Serviços": ["Consultoria", "Treinamento e Capacitação", "Manutenção e Suporte"],
 }
+COLUNAS_CONTRATOS = (
+    "Cód_Contrato", "Nome_Contrato", "CNPJ", "Fornecedor", "Escopo", "Vigência Inicio", "Vigência Fim",
+    "Valor_Original", "Valor_Total", "Saldo", "Tipo_Contrato", "Status", "Data_Avaliacao_Risco",
+    "Risco_Final", "Motivo_Encerramento",
+)
 COLUNAS_ADITAMENTOS = [
     "Cód_Contrato",
     "Tipo_Aditamento",
@@ -67,19 +74,20 @@ def quantidade_contratos(
     return rng.randint(*faixas_matriz[porte])
 
 
-def faturamento_base_contrato(empresa, vigencia_inicio):
-    """Retorna o faturamento do ano de início, limitado ao primeiro ano disponível."""
-    anos_disponiveis = range(2022, 2027)
-    ano_base = min(max(vigencia_inicio.year, min(anos_disponiveis)), max(anos_disponiveis))
+def faturamento_base_contrato(empresa, vigencia_inicio, *, horizonte=HORIZONTE_LEGADO):
+    """Retorna o faturamento do ano de início, limitado ao horizonte informado."""
+    ano_base = min(max(vigencia_inicio.year, horizonte.anos[0]), horizonte.anos[-1])
     return float(empresa[f"Faturamento_{ano_base}"]), ano_base
 
 
-def calcular_limites_exposicao(empresa, fator_limite):
-    """Define a capacidade anual de contratos do fornecedor com este comprador."""
-    return {
-        ano: round(float(empresa[f"Faturamento_{ano}"]) * fator_limite, 2)
-        for ano in range(2022, 2027)
-    }
+def calcular_limites_exposicao(empresa, fator_limite, *, horizonte=HORIZONTE_LEGADO, as_of_date=date.max):
+    """Define a capacidade anual com os exercícios liberados até a referência."""
+    limites = {}
+    for ano in horizonte.anos:
+        receita = faturamento_disponivel(empresa, as_of_date, ano, horizonte=horizonte)
+        if receita is not None and receita > 0:
+            limites[ano] = round(receita * fator_limite, 2)
+    return limites
 
 
 def calcular_valor_original(
@@ -177,13 +185,10 @@ def obter_avaliacao_risco(df_riscos, cnpj, data_evento):
     """Busca a avaliação anual disponível para a data de um ciclo contratual."""
     avaliacoes = df_riscos[df_riscos["CNPJ"].eq(cnpj)].copy()
     avaliacoes["Data_Avaliacao"] = pd.to_datetime(avaliacoes["Data_Avaliacao"])
-    ano = data_evento.year
-    candidatas = avaliacoes[avaliacoes["Data_Avaliacao"].dt.year.eq(ano)]
-    if candidatas.empty:
-        candidatas = avaliacoes[avaliacoes["Data_Avaliacao"] <= pd.Timestamp(data_evento)]
+    candidatas = avaliacoes[avaliacoes["Data_Avaliacao"] <= pd.Timestamp(data_evento)]
     if candidatas.empty:
         return None
-    return candidatas.sort_values("Data_Avaliacao").iloc[-1]
+    return candidatas.sort_values(["Data_Avaliacao", "Id_Avaliacao_Risco"]).iloc[-1]
 
 
 def gerar_aditamentos(
@@ -296,9 +301,14 @@ def gerar_tabelas_contratos(
     limite_exposicao_outlier=LIMITE_EXPOSICAO_OUTLIER,
     *,
     rng=random,
+    horizonte=HORIZONTE_LEGADO,
 ):
     """Gera tabelas de contratos e de aditamentos detalhados."""
     data_referencia = data_referencia or datetime.now(TIMEZONE).date()
+    inicio_minimo = date(horizonte.anos[0], 1, 1)
+    inicio_maximo = data_referencia - timedelta(days=26)
+    if inicio_maximo < inicio_minimo:
+        return pd.DataFrame(columns=COLUNAS_CONTRATOS), pd.DataFrame(columns=COLUNAS_ADITAMENTOS)
     contratos = []
     aditamentos = []
     codigo_counter = 1
@@ -312,14 +322,19 @@ def gerar_tabelas_contratos(
         carteira_outlier = empresa["Porte_Empresa"] == "Grande" and quantidade_planejada > 5
         faixa_limite = limite_exposicao_outlier if carteira_outlier else limite_exposicao_normal
         fator_limite = rng.uniform(*faixa_limite)
-        limites_exposicao = calcular_limites_exposicao(empresa, fator_limite)
+        limites_exposicao = calcular_limites_exposicao(
+            empresa, fator_limite, horizonte=horizonte, as_of_date=data_referencia,
+        )
         exposicao_anual = dict.fromkeys(limites_exposicao, 0.0)
 
         for _ in range(quantidade_planejada):
             duracao_meses = rng.randint(6, 120)
-            inicio_minimo = date(2022, 1, 1)
-            inicio_maximo = data_referencia - timedelta(days=26)
             vigencia_inicio = inicio_minimo + timedelta(days=rng.randint(0, (inicio_maximo - inicio_minimo).days))
+            ano_inicio = vigencia_inicio.year
+            if ano_inicio not in limites_exposicao or not faturamento_disponivel(
+                empresa, vigencia_inicio, ano_inicio, horizonte=horizonte,
+            ):
+                continue
             vigencia_fim = vigencia_inicio + relativedelta(months=duracao_meses) - timedelta(days=1)
             avaliacao_inicial = obter_avaliacao_risco(df_riscos, empresa["CNPJ"], vigencia_inicio)
             if avaliacao_inicial is None or avaliacao_inicial["Resultado_Homologacao"] != "Aprovada":
@@ -331,6 +346,7 @@ def gerar_tabelas_contratos(
                 exposicao_anual,
                 limites_exposicao,
                 rng=rng,
+                ano_base=ano_inicio,
             )
             if valor_original <= 0:
                 continue
@@ -403,7 +419,10 @@ def gerar_tabelas_contratos(
                 "Motivo_Encerramento": "Homologação negada por risco final alto" if encerrado_por_risco else "",
             })
 
-    return pd.DataFrame(contratos), pd.DataFrame(aditamentos, columns=COLUNAS_ADITAMENTOS)
+    return (
+        pd.DataFrame(contratos, columns=COLUNAS_CONTRATOS),
+        pd.DataFrame(aditamentos, columns=COLUNAS_ADITAMENTOS),
+    )
 
 
 def localizar_arquivo_empresas():
