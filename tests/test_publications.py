@@ -1,13 +1,19 @@
 import json
+import os
 import subprocess
 import sys
+from dataclasses import replace
 from datetime import date
 
 import duckdb
 import pytest
 
 from contract_platform.analytics import build_analytics
+from contract_platform.analytics.export_analytics import exportar
+from contract_platform.analytics.publication import COLUNAS_PUBLICAS
 from contract_platform.catalog import Catalog
+from contract_platform.config import DATA_DIR_ENV
+from contract_platform.financial_horizon import HorizonteFinanceiro
 from contract_platform.generate_raw import RawGenerationConfig, gerar_snapshot_inicial
 from contract_platform.job_operations import executar_operacao
 from contract_platform.jobs import JobQueue
@@ -20,10 +26,15 @@ def catalogo(tmp_path):
     return Catalog(tmp_path)
 
 
-def preparar_etl(catalogo, cenario):
+def preparar_etl(catalogo, cenario, *, antes_da_liberacao=False):
     config = RawGenerationConfig(
         scenario_id=cenario, qtd_empresas=20, seed=42, data_referencia=date(2026, 7, 30),
     )
+    if antes_da_liberacao:
+        config = replace(
+            config, data_referencia=date(2027, 2, 14),
+            horizonte_financeiro=HorizonteFinanceiro.de_anos(2027, 2027, {2027: date(2027, 2, 15)}),
+        )
     raw = gerar_snapshot_inicial(config, catalogo.paths.raw)["arquivo_manifesto"]
     catalogo.registrar_snapshot(raw)
     etl = executar_etl(raw, data_dir=catalogo.paths.root, pipeline_run_id=cenario)["arquivo_manifesto"]
@@ -35,6 +46,15 @@ def publicar(catalogo, run_id):
     job = fila.submeter("build_analytics", entradas={"pipeline_run_id": run_id})
     fila.processar_proximo(lambda trabalho: executar_operacao(fila, trabalho))
     return fila.consultar(job)
+
+
+def assert_mesmos_resultados(atual, esperado):
+    for linha_atual, linha_esperada in zip(atual, esperado, strict=True):
+        for valor, referencia in zip(linha_atual, linha_esperada, strict=True):
+            if isinstance(referencia, float):
+                assert valor == pytest.approx(referencia, rel=1e-12, abs=1e-12, nan_ok=True)
+            else:
+                assert valor == referencia
 
 
 def test_promocao_mantem_leitor_na_versao_anterior_e_permite_fixar_id(catalogo):
@@ -114,3 +134,51 @@ def test_falhas_preservam_referencia_ativa_e_banco_anterior(catalogo, monkeypatc
     assert catalogo.publicacao_ativa() == ativa
     assert catalogo.publicacoes("cenario") == [ativa]
     assert sha256_arquivo(ativa["database_path"]) == hash_antes
+
+
+@pytest.mark.parametrize("antes_da_liberacao", [False, True])
+def test_exportacao_movel_consulta_todas_as_views_sem_os_parquets(catalogo, antes_da_liberacao):
+    run = preparar_etl(catalogo, "cenario", antes_da_liberacao=antes_da_liberacao)
+    job = publicar(catalogo, run)
+    assert job["status"] == "succeeded", job["error"]
+    publicacao = catalogo.publicacao_ativa()
+    id_publicacao = publicacao["publication_id"]
+    with catalogo.conectar_publicacao(id_publicacao) as conexao:
+        esperados = {
+            nome: conexao.execute(f"SELECT * FROM {nome} ORDER BY ALL").fetchall()
+            for nome in COLUNAS_PUBLICAS
+        }
+        schema_esperado = {
+            nome: conexao.execute(f"DESCRIBE {nome}").fetchall() for nome in COLUNAS_PUBLICAS
+        }
+        metrica = conexao.execute("SELECT * FROM metric_contract_rolling()").fetchall()
+
+    raiz = catalogo.paths.root
+    destino = raiz / "exports" / "contratos.duckdb"
+    resultado = subprocess.run(
+        [sys.executable, "-I", "-X", "utf8", "-m", "contract_platform.analytics.export_analytics",
+         "--publication-id", id_publicacao, "--output", str(destino)],
+        env=os.environ | {DATA_DIR_ENV: str(raiz)},
+        capture_output=True, text=True, encoding="utf-8", check=True, timeout=60,
+    )
+    assert "Banco DuckDB portátil:" in resultado.stdout
+    com_hash = sha256_arquivo(destino)
+    with pytest.raises(FileExistsError):
+        exportar(catalogo, destino, publication_id=id_publicacao)
+    assert sha256_arquivo(destino) == com_hash
+    assert catalogo.publicacao_ativa() == publicacao
+
+    movido = raiz / "distribuicao" / destino.name
+    movido.parent.mkdir()
+    destino.rename(movido)
+    catalogo.paths.curated.rename(raiz / "curated-arquivado")
+    with duckdb.connect(
+        str(movido), read_only=True, config={"enable_external_access": "false"},
+    ) as conexao:
+        for nome in COLUNAS_PUBLICAS:
+            assert_mesmos_resultados(conexao.execute(f"SELECT * FROM {nome} ORDER BY ALL").fetchall(), esperados[nome])
+            assert conexao.execute(f"DESCRIBE {nome}").fetchall() == schema_esperado[nome]
+        assert_mesmos_resultados(conexao.execute("SELECT * FROM metric_contract_rolling()").fetchall(), metrica)
+        assert conexao.execute("SELECT publication_id FROM analytics_export_context").fetchone() == (
+            id_publicacao,
+        )

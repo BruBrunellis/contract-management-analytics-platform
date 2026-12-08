@@ -70,6 +70,18 @@ def main():
             assert conexao.execute("SELECT count(*) FROM vw_contracts").fetchone()[0] > 0
             consulta = KPI_DIR.joinpath("01_contract_balance_and_consumption.sql")
             assert conexao.execute(consulta.read_text(encoding="utf-8")).fetchall()
+        portatil = executar_modulo(
+            "contract_platform.analytics.export_analytics",
+            ["--output", str(cwd / "portable.duckdb")],
+            "Banco DuckDB portátil: ", cwd, env,
+        )
+        with duckdb.connect(
+            str(portatil), read_only=True, config={"enable_external_access": "false"},
+        ) as conexao:
+            assert conexao.execute("SELECT count(*) FROM vw_contracts").fetchone()[0] > 0
+            assert conexao.execute("SELECT publication_id FROM analytics_export_context").fetchone() == (
+                ativa["publication_id"],
+            )
 
 
 if __name__ == "__main__":

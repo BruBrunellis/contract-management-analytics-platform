@@ -220,6 +220,26 @@ do manifesto aprovado e dos Parquets curated dessa execução. A reconstrução
 valida os hashes declarados e registra as entradas e o hash do banco em um
 manifesto ao lado do DuckDB.
 
+### Exportar uma publicação portátil
+
+O comando materializa as fontes internas no DuckDB exportado e preserva as
+views públicas e as macros de métricas. Por padrão, exporta a publicação ativa.
+Passe `--publication-id` para escolher uma versão anterior aprovada.
+
+```powershell
+& $python -m contract_platform.analytics.export_analytics --output .\exports\contratos.duckdb
+```
+
+Distribua o arquivo exportado. Ele inclui a linhagem da publicação e pode
+ser consultado depois de movido para outro diretório. Para uma versão
+histórica importada, faça um novo build do ETL aprovado para gerar o
+manifesto de publicação exigido pela exportação.
+
+No modo local, mantenha juntos o DuckDB, seu manifesto e o diretório curated
+da execução no caminho original. Preserve esses arquivos enquanto a
+publicação estiver ativa ou houver leitores usando seu ID. O catálogo
+SQLite guarda a referência ativa e os IDs das versões anteriores.
+
 ### Usar o pacote instalado
 
 Na raiz do checkout, execute `uv sync --locked --no-dev --no-editable`. Use o

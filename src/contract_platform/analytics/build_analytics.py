@@ -33,7 +33,7 @@ def recriar_views(caminho_manifesto, database_path=None, *, publication_id=None)
         validar_id(publication_id)
     database_path = Path(database_path) if database_path else caminho_banco_padrao(entrada, publication_id)
     manifesto = caminho_manifesto_analytics(database_path)
-    if publication_id is not None and (database_path.exists() or manifesto.exists()):
+    if database_path.exists() or manifesto.exists():
         raise FileExistsError(f"O arquivo analítico já existe: {database_path}.")
     database_path.parent.mkdir(parents=True, exist_ok=True)
     with duckdb.connect(str(database_path)) as conexao:
