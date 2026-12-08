@@ -119,7 +119,11 @@ class JobQueue:
         for campo in ("parameters", "inputs", "outputs", "error"):
             if job[campo] is not None:
                 job[campo] = json.loads(job[campo])
-        job["steps"] = [dict(etapa) | {"artifacts": json.loads(etapa["artifacts"])} for etapa in etapas]
+        job["steps"] = []
+        for etapa in etapas:
+            artefatos = json.loads(etapa["artifacts"])
+            acao = artefatos.pop("action", "execute")
+            job["steps"].append(dict(etapa) | {"artifacts": artefatos, "action": acao})
         return job
 
     def listar(self):
@@ -158,9 +162,10 @@ class JobQueue:
         return registro["job_id"] if registro else None
 
     @contextmanager
-    def etapa(self, job_id, etapa, **artefatos):
+    def etapa(self, job_id, etapa, *, acao="execute", **artefatos):
         artefatos = {nome: self.catalogo.caminho_relativo(caminho)
                      for nome, caminho in artefatos.items()}
+        artefatos["action"] = acao
         with self.catalogo.conexao() as conexao:
             conexao.execute("UPDATE jobs SET stage = ? WHERE job_id = ?", (etapa, job_id))
             passo = conexao.execute(

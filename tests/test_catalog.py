@@ -28,6 +28,8 @@ def test_importa_manifestos_legados_e_atuais_sem_misturar_cenarios(tmp_path):
     atual = gerar_raw(catalogo, "atual")
     etl = executar_etl(legado, data_dir=tmp_path, pipeline_run_id="etl")["arquivo_manifesto"]
     dados_etl = json.loads(etl.read_text(encoding="utf-8"))
+    del dados_etl["etl_manifest_version"]
+    del dados_etl["curated_artifact_sha256"]
     dados_etl["raw_manifest"] = (tmp_path.name / legado.relative_to(tmp_path)).as_posix()
     dados_etl["directories"]["curated"] = etl.parent.relative_to(tmp_path).as_posix()
     etl.write_text(json.dumps(dados_etl), encoding="utf-8")

@@ -7,6 +7,8 @@ from pathlib import Path
 
 import duckdb
 
+from ..etl_manifests import VERSAO_ETAPA, assinatura_codigo, gravar_json
+from ..raw_snapshot_framework import sha256_arquivo
 from .analytics_framework import (
     caminho_banco_padrao,
     carregar_entrada,
@@ -25,6 +27,10 @@ VIEWS_ESPERADAS = {
     "vw_quality_reconciliation",
     "vw_quality_exceptions",
 }
+
+
+def caminho_manifesto_analytics(banco):
+    return banco.with_suffix(f"{banco.suffix}.manifest.json")
 
 
 def recriar_views(caminho_manifesto, database_path=None):
@@ -46,7 +52,27 @@ def recriar_views(caminho_manifesto, database_path=None):
         ausentes = VIEWS_ESPERADAS.difference(views)
         if ausentes:
             raise RuntimeError(f"Views analíticas não publicadas: {', '.join(sorted(ausentes))}.")
-    return {"database_path": database_path, "input": entrada, "views": sorted(VIEWS_ESPERADAS)}
+    manifesto = caminho_manifesto_analytics(database_path)
+    gravar_json(manifesto, {
+        "manifest_version": VERSAO_ETAPA,
+        "stage": "build_analytics",
+        "status": "succeeded",
+        "scenario_id": entrada.scenario_id,
+        "source_snapshot_id": entrada.source_snapshot_id,
+        "pipeline_run_id": entrada.pipeline_run_id,
+        "configuration": {"as_of_date": entrada.as_of_date},
+        "code_sha256": assinatura_codigo(
+            ("contracts.py",), (("analytics", ".py"), ("analytics/sql", ".sql")), ("duckdb",),
+        ),
+        "inputs": {"etl_manifest_sha256": entrada.etl_manifest_sha256,
+                   "curated_artifact_sha256": entrada.artifact_sha256},
+        "outputs": {database_path.name: sha256_arquivo(database_path)},
+        "views": sorted(views),
+    })
+    return {
+        "database_path": database_path, "manifest_path": manifesto, "input": entrada,
+        "views": sorted(VIEWS_ESPERADAS),
+    }
 
 
 def main():

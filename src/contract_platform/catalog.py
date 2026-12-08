@@ -72,17 +72,24 @@ def json_canonico(dados):
 
 
 class Catalog:
-    def __init__(self, root=None):
+    def __init__(self, root=None, *, somente_leitura=False):
         self.paths = DataPaths(Path(root if root is not None else data_paths().root).resolve())
         operacoes = self.resolver_caminho(self.paths.operational)
-        operacoes.mkdir(parents=True, exist_ok=True)
         self.database = self.resolver_caminho(operacoes / "catalog.sqlite3", base=operacoes)
-        with self.conexao() as conexao:
-            conexao.executescript(SCHEMA)
+        self.somente_leitura = somente_leitura
+        if not somente_leitura:
+            operacoes.mkdir(parents=True, exist_ok=True)
+            with self.conexao() as conexao:
+                conexao.executescript(SCHEMA)
 
     @contextmanager
     def conexao(self):
-        with closing(sqlite3.connect(self.database, timeout=30)) as conexao, conexao:
+        banco = self.database
+        if self.somente_leitura:
+            if not banco.is_file():
+                raise CatalogError("Catálogo ausente. Importe os manifestos ou informe o caminho do RAW.")
+            banco = f"{banco.as_uri()}?mode=ro"
+        with closing(sqlite3.connect(banco, timeout=30, uri=self.somente_leitura)) as conexao, conexao:
             conexao.row_factory = sqlite3.Row
             conexao.execute("PRAGMA foreign_keys = ON")
             yield conexao
@@ -108,7 +115,7 @@ class Catalog:
             return self.resolver_caminho(Path(*caminho.parts[1:]))
         return self.resolver_caminho(valor)
 
-    def _ler_snapshot(self, caminho, *, validar_hash):
+    def ler_snapshot(self, caminho, *, validar_hash=True):
         arquivo = self.resolver_caminho(caminho, base=self.paths.raw)
         dados = carregar_manifesto(arquivo, validar_hash=validar_hash)
         scenario_id = validar_id(dados["scenario_id"])
@@ -119,7 +126,7 @@ class Catalog:
         return arquivo, dados
 
     def registrar_snapshot(self, caminho):
-        arquivo, dados = self._ler_snapshot(caminho, validar_hash=True)
+        arquivo, dados = self.ler_snapshot(caminho)
         scenario_id, snapshot_id = dados["scenario_id"], dados["snapshot_id"]
         pai = dados.get("parent_snapshot_id")
         if pai is not None:
@@ -142,15 +149,18 @@ class Catalog:
                 raise CatalogError(f"Conflito no snapshot {scenario_id}/{snapshot_id}.")
         return scenario_id, snapshot_id
 
-    def snapshot(self, scenario_id, snapshot_id):
+    def _registro_snapshot(self, scenario_id, snapshot_id):
         with self.conexao() as conexao:
-            registro = conexao.execute(
+            return conexao.execute(
                 "SELECT * FROM snapshots WHERE scenario_id = ? AND snapshot_id = ?",
                 (validar_id(scenario_id), validar_id(snapshot_id)),
             ).fetchone()
+
+    def snapshot(self, scenario_id, snapshot_id):
+        registro = self._registro_snapshot(scenario_id, snapshot_id)
         if registro is None:
             raise CatalogError(f"Snapshot desconhecido: {scenario_id}/{snapshot_id}.")
-        caminho, dados = self._ler_snapshot(
+        caminho, dados = self.ler_snapshot(
             self.resolver_caminho(registro["manifest_path"]), validar_hash=False,
         )
         metadados = json.loads(registro["metadata"])
@@ -158,7 +168,7 @@ class Catalog:
             raise CatalogError(f"Manifesto RAW alterado desde o registro: {caminho}.")
         return dict(registro) | {"manifest_path": caminho, "metadata": metadados}
 
-    def _ler_etl(self, caminho, *, importar_snapshot=False):
+    def _ler_etl(self, caminho, *, importar_snapshot=False, verificar_raw=True):
         arquivo = self.resolver_caminho(caminho, base=self.paths.curated)
         dados = json.loads(arquivo.read_text(encoding="utf-8"))
         run_id = validar_id(dados["pipeline_run_id"])
@@ -170,24 +180,34 @@ class Catalog:
         esperado = self.paths.raw / scenario_id / snapshot_id / RAW_MANIFEST_FILENAME
         if origem != esperado:
             raise CatalogError(f"Linhagem RAW divergente no ETL {run_id}.")
-        if importar_snapshot:
+        registro = self._registro_snapshot(scenario_id, snapshot_id)
+        if importar_snapshot and registro is None:
             self.registrar_snapshot(origem)
-        snapshot = self.snapshot(scenario_id, snapshot_id)
-        if dados["as_of_date"] != snapshot["as_of_date"]:
+            registro = self._registro_snapshot(scenario_id, snapshot_id)
+        if registro is None:
+            raise CatalogError(f"Snapshot desconhecido: {scenario_id}/{snapshot_id}.")
+        if verificar_raw:
+            self.snapshot(scenario_id, snapshot_id)
+        if (
+            dados["as_of_date"] != registro["as_of_date"]
+            or origem != self.resolver_caminho(registro["manifest_path"])
+        ):
             raise CatalogError(f"Linhagem RAW divergente no ETL {run_id}.")
         for camada in ("staging", "curated"):
             pasta = self._referencia_legada(dados["directories"][camada])
             if pasta != getattr(self.paths, camada) / run_id:
                 raise CatalogError(f"Diretório de {camada} incompatível com o ETL {run_id}.")
         for nome in ARTEFATOS_CURATED:
-            artefato = nome_artefato_curated(nome, snapshot["snapshot_id"])
+            artefato = nome_artefato_curated(nome, snapshot_id)
             self.resolver_caminho(artefato, base=arquivo.parent)
         if not isinstance(dados["curated"]["quality"]["quality_passed"], bool):
             raise CatalogError(f"Resultado de qualidade inválido no ETL {run_id}.")
         return arquivo, dados
 
-    def registrar_etl(self, caminho, *, importar_snapshot=False):
-        arquivo, dados = self._ler_etl(caminho, importar_snapshot=importar_snapshot)
+    def registrar_etl(self, caminho, *, importar_snapshot=False, verificar_raw=True):
+        arquivo, dados = self._ler_etl(
+            caminho, importar_snapshot=importar_snapshot, verificar_raw=verificar_raw,
+        )
         run_id = dados["pipeline_run_id"]
         with self.conexao() as conexao:
             cursor = conexao.execute(
@@ -204,14 +224,16 @@ class Catalog:
                 raise CatalogError(f"Conflito na execução ETL {run_id}.")
         return run_id
 
-    def etl(self, pipeline_run_id):
+    def etl(self, pipeline_run_id, *, verificar_raw=True):
         with self.conexao() as conexao:
             registro = conexao.execute(
                 "SELECT * FROM etl_runs WHERE pipeline_run_id = ?", (validar_id(pipeline_run_id),),
             ).fetchone()
         if registro is None:
             raise CatalogError(f"Execução ETL desconhecida: {pipeline_run_id}.")
-        caminho, dados = self._ler_etl(self.resolver_caminho(registro["manifest_path"]))
+        caminho, dados = self._ler_etl(
+            self.resolver_caminho(registro["manifest_path"]), verificar_raw=verificar_raw,
+        )
         if (
             dados["scenario_id"] != registro["scenario_id"]
             or dados["source_snapshot_id"] != registro["snapshot_id"]
@@ -226,7 +248,7 @@ class Catalog:
         from .analytics.analytics_framework import carregar_entrada
         from .analytics.build_analytics import VIEWS_ESPERADAS
 
-        etl = self.etl(pipeline_run_id)
+        etl = self.etl(pipeline_run_id, verificar_raw=False)
         if not etl["quality_passed"]:
             raise CatalogError(f"ETL {pipeline_run_id} reprovado no quality gate.")
         entrada = carregar_entrada(etl["manifest_path"])
@@ -279,7 +301,8 @@ class Catalog:
         caminho = self.resolver_caminho(registro["database_path"])
         if not caminho.is_file():
             raise CatalogError(f"DuckDB não encontrado: {caminho}.")
-        return dict(registro) | {"database_path": caminho, "etl": self.etl(registro["pipeline_run_id"])}
+        etl = self.etl(registro["pipeline_run_id"], verificar_raw=False)
+        return dict(registro) | {"database_path": caminho, "etl": etl}
 
     def cenarios(self):
         with self.conexao() as conexao:

@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import argparse
+import json
+from contextlib import nullcontext
 from datetime import datetime
 from pathlib import Path
 
-from .catalog import validar_id
+from .catalog import Catalog, validar_id
 from .config import TIMEZONE, DataPaths, data_paths
-from .contracts import ETL_MANIFEST_FILENAME
+from .contracts import ETL_MANIFEST_FILENAME, ETL_MANIFEST_VERSION
 from .curated.reconciliacoes_curated import CuratedQualityError
 from .etl_manifests import (
     PLANO_FILENAME,
@@ -16,6 +18,7 @@ from .etl_manifests import (
     configuracao,
     gravar_json,
     hashes_artefatos,
+    identidade,
     manifesto_etapa,
     planejar,
     reutilizar,
@@ -59,6 +62,7 @@ def preparar_etl(
 def _manifesto_etl(caso, resultados, saidas):
     qualidade = resultados["quality"]
     manifesto = {
+        "etl_manifest_version": ETL_MANIFEST_VERSION,
         "pipeline_run_id": caso.pipeline_run_id,
         "source_snapshot_id": caso.snapshot_id,
         "scenario_id": caso.raw["scenario_id"],
@@ -96,7 +100,7 @@ def _manifesto_etl(caso, resultados, saidas):
     return {"arquivo_manifesto": arquivo_manifesto, "manifesto": manifesto}
 
 
-def _executar_etapa(caso, plano, passo):
+def _executar_etapa(caso, plano, passo, hashes_esperados):
     etapa = ETAPAS[passo.nome]
     registro = plano.entrada | {
         "manifest_version": VERSAO_ETAPA,
@@ -111,6 +115,9 @@ def _executar_etapa(caso, plano, passo):
     arquivo = manifesto_etapa(caso, passo.nome)
     try:
         registro["inputs"] = hashes_artefatos(caso, etapa.entradas)
+        for nome, hash_arquivo in registro["inputs"].items():
+            if hash_arquivo != hashes_esperados[nome]:
+                raise ValueError(f"Hash da entrada {nome} divergiu em {passo.nome}.")
         if passo.reuso is None:
             dados = etapa.executar(caso)["manifesto"]
         else:
@@ -120,7 +127,10 @@ def _executar_etapa(caso, plano, passo):
             raise ValueError(f"As saídas de {passo.nome} mudaram após o planejamento.")
     except Exception as erro:
         registro.update(status="failed", error={"type": type(erro).__name__, "message": str(erro)})
-        gravar_json(arquivo, registro)
+        try:
+            gravar_json(arquivo, registro)
+        except OSError as erro_evidencia:
+            erro.add_note(f"Não foi possível gravar o manifesto da etapa: {erro_evidencia}")
         raise
     dados.update(source_snapshot_id=caso.snapshot_id, pipeline_run_id=caso.pipeline_run_id)
     aprovado = passo.nome != "quality" or dados["quality_passed"]
@@ -129,23 +139,32 @@ def _executar_etapa(caso, plano, passo):
     return dados, saidas
 
 
-def executar_plano(caso, plano, *, fingerprint_esperado=None):
+def validar_previa(plano, fingerprint_esperado):
     dados_plano = plano.descrever()
     if fingerprint_esperado is not None and fingerprint_esperado != dados_plano["fingerprint"]:
         raise ValueError("O plano mudou desde a prévia. Consulte a prévia novamente.")
+    return dados_plano
+
+
+def executar_plano(caso, plano, *, fingerprint_esperado=None, observar=None):
+    dados_plano = validar_previa(plano, fingerprint_esperado)
+    if identidade(caso) != plano.entrada or configuracao(caso, "quality") != plano.configuracao:
+        raise ValueError("Snapshot RAW ou configuração mudou após o planejamento.")
     if caso.staging.exists() or caso.curated.exists():
         raise FileExistsError(f"pipeline_run_id já possui artefatos: {caso.pipeline_run_id}.")
     caso.curated.mkdir(parents=True)
     arquivo_plano = caso.curated / PLANO_FILENAME
     gravar_json(arquivo_plano, dados_plano | {"pipeline_run_id": caso.pipeline_run_id})
-    resultados, saidas = {}, {}
+    resultados = {}
+    hashes_esperados = {f"raw/{nome}": dados["sha256"] for nome, dados in caso.raw["sources"].items()}
+    resultado = {"arquivo_manifesto": None, "manifesto": None}
     for passo in plano.passos:
-        resultados[passo.nome], arquivos = _executar_etapa(caso, plano, passo)
-        saidas.update(arquivos)
-    if "quality" in resultados and resultados.keys() >= ETAPAS.keys():
-        resultado = _manifesto_etl(caso, resultados, saidas)
-    else:
-        resultado = {"arquivo_manifesto": None, "manifesto": None}
+        contexto = observar(passo, arquivo_plano) if observar else nullcontext()
+        with contexto:
+            resultados[passo.nome], arquivos = _executar_etapa(caso, plano, passo, hashes_esperados)
+            hashes_esperados.update(arquivos)
+            if passo.nome == "quality" and resultados.keys() >= ETAPAS.keys():
+                resultado = _manifesto_etl(caso, resultados, hashes_esperados)
     return resultado | {"arquivo_plano": arquivo_plano, "etapas": resultados}
 
 
@@ -180,13 +199,40 @@ def main():
     parser.add_argument("--scenario-id")
     parser.add_argument("--snapshot-id")
     parser.add_argument("--pipeline-run-id")
+    parser.add_argument("--stage", action="append", choices=ETAPAS, help="Etapa alvo. Pode ser repetida.")
+    parser.add_argument("--reuse-run-id", help="Execução para reaproveitar pré-requisitos verificados.")
+    consulta = parser.add_mutually_exclusive_group()
+    consulta.add_argument("--plan", action="store_true", help="Mostra o plano em JSON.")
+    consulta.add_argument("--expect-plan", metavar="FINGERPRINT", help="Exige o plano mostrado na prévia.")
     argumentos_de_submissao(parser)
     argumentos = parser.parse_args()
+    entradas = entrada_raw(parser, argumentos, "raw_manifest")
+    etapas = argumentos.stage or ["quality"]
+    if argumentos.plan:
+        try:
+            catalogo = Catalog(somente_leitura=True)
+            if "raw_manifest_path" in entradas:
+                caminho, _ = catalogo.ler_snapshot(entradas["raw_manifest_path"], validar_hash=False)
+            else:
+                caminho = catalogo.snapshot(entradas["scenario_id"], entradas["snapshot_id"])["manifest_path"]
+            caso = preparar_etl(caminho, data_dir=catalogo.paths.root, pipeline_run_id=argumentos.pipeline_run_id)
+            plano = planejar(caso, etapas, argumentos.reuse_run_id)
+        except (ValueError, OSError) as erro:
+            parser.error(str(erro))
+        print(json.dumps(plano.descrever(), ensure_ascii=False, indent=2))
+        return
+    parametros = {"pipeline_run_id": argumentos.pipeline_run_id}
+    opcionais = {"etapas": argumentos.stage, "reusar_execucao": argumentos.reuse_run_id,
+                 "fingerprint_esperado": argumentos.expect_plan}
+    parametros.update({nome: valor for nome, valor in opcionais.items() if valor is not None})
     saidas = executar_no_terminal(
-        "run_etl", parametros={"pipeline_run_id": argumentos.pipeline_run_id},
-        entradas=entrada_raw(parser, argumentos, "raw_manifest"), chave=argumentos.idempotency_key,
+        "run_etl", parametros=parametros,
+        entradas=entradas, chave=argumentos.idempotency_key,
     )
-    print(f"Manifesto ETL: {saidas['etl_manifest_path']}")
+    if "etl_manifest_path" in saidas:
+        print(f"Manifesto ETL: {saidas['etl_manifest_path']}")
+    else:
+        print(f"Plano ETL: {saidas['pipeline_plan_path']}")
 
 
 if __name__ == "__main__":

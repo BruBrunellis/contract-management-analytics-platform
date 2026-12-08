@@ -90,3 +90,15 @@ def test_rejeita_reuso_de_outro_cenario_com_mesmo_snapshot_id(raw, tmp_path):
     caso = preparar_etl(outro, data_dir=tmp_path, pipeline_run_id="outro")
     with pytest.raises(ValueError, match="Cenário, snapshot ou manifesto RAW incompatível"):
         planejar(caso, ("stg_aditamentos",), "origem")
+
+
+def test_planeja_recalculo_para_etl_legado_sem_evidencia_por_etapa(raw, tmp_path):
+    legado = tmp_path / "3.curated" / "legado"
+    legado.mkdir(parents=True)
+    (legado / "etl_manifest.json").write_text(json.dumps({
+        "pipeline_run_id": "legado", "scenario_id": "cenario", "source_snapshot_id": raw.parent.name,
+    }), encoding="utf-8")
+    caso = preparar_etl(raw, data_dir=tmp_path, pipeline_run_id="novo")
+    plano = planejar(caso, ("stg_aditamentos",), "legado")
+    assert plano.passos[0].reuso is None
+    assert "Manifesto da etapa ou artefato ausente" in plano.passos[0].motivo

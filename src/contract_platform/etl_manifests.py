@@ -154,7 +154,8 @@ def _verificar_origem(origem, entrada):
     else:
         raise ValueError(f"Execução de origem desconhecida: {origem.pipeline_run_id}.")
     if (
-        dados.get("pipeline_run_id") != origem.pipeline_run_id
+        not isinstance(dados, dict)
+        or dados.get("pipeline_run_id") != origem.pipeline_run_id
         or any(dados.get(chave) != valor for chave, valor in campos.items())
     ):
         raise ValueError(f"Cenário, snapshot ou manifesto RAW incompatível: {origem.pipeline_run_id}.")

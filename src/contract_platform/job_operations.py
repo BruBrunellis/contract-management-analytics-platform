@@ -82,9 +82,12 @@ class JobOperations:
             self._saida(raw_manifest_path=caminho, scenario_id=scenario_id, snapshot_id=snapshot_id)
 
     def _executar_etl(self, fonte, *, run_id=None, min_curated_match_rate=0.95,
-                      financial_reconciliation_tolerance=0.0):
+                      financial_reconciliation_tolerance=0.0, etapas=("quality",),
+                      reusar_execucao=None, fingerprint_esperado=None):
         from .curated.reconciliacoes_curated import CuratedQualityError
-        from .run_etl import executar_etl
+        from .etl_manifests import PLANO_FILENAME, manifesto_etapa, planejar
+        from .etl_steps import ETAPAS
+        from .run_etl import executar_plano, preparar_etl, validar_previa
 
         run_id = validar_id(run_id if run_id is not None else self.job_id)
         staging, curated = self.paths.staging / run_id, self.paths.curated / run_id
@@ -92,20 +95,44 @@ class JobOperations:
             if diretorio != self.catalogo.resolver_caminho(diretorio):
                 raise CatalogError(f"Diretório ETL redirecionado: {diretorio}.")
         manifesto = curated / ETL_MANIFEST_FILENAME
-        with self.fila.etapa(self.job_id, "run_etl", input_raw_manifest_path=fonte,
-                            staging_dir=staging, curated_dir=curated, etl_manifest_path=manifesto):
-            try:
-                executar_etl(
-                    fonte, data_dir=self.paths.root, pipeline_run_id=run_id,
-                    min_curated_match_rate=min_curated_match_rate,
-                    financial_reconciliation_tolerance=financial_reconciliation_tolerance,
+        arquivo_plano = curated / PLANO_FILENAME
+        with self.fila.etapa(self.job_id, "plan_etl", input_raw_manifest_path=fonte,
+                            pipeline_plan_path=arquivo_plano):
+            caso = preparar_etl(
+                fonte, data_dir=self.paths.root, pipeline_run_id=run_id,
+                min_curated_match_rate=min_curated_match_rate,
+                financial_reconciliation_tolerance=financial_reconciliation_tolerance,
+            )
+            plano = planejar(caso, etapas, reusar_execucao)
+            validar_previa(plano, fingerprint_esperado)
+            self._saida(pipeline_run_id=run_id)
+
+        def observar(passo, caminho_plano):
+            artefatos = {"step_manifest_path": manifesto_etapa(caso, passo.nome),
+                         "pipeline_plan_path": caminho_plano}
+            artefatos.update({f"output_{nome}": caso.caminho(nome) for nome in ETAPAS[passo.nome].saidas})
+            if passo.nome == "quality":
+                artefatos["etl_manifest_path"] = manifesto
+            if passo.reuso is not None:
+                origem = passo.reuso.manifesto["pipeline_run_id"]
+                artefatos["source_step_manifest_path"] = (
+                    self.paths.curated / origem / "steps" / f"{passo.nome}.json"
                 )
-            except CuratedQualityError:
-                self.catalogo.registrar_etl(manifesto)
-                self._saida(etl_manifest_path=manifesto, pipeline_run_id=run_id)
-                raise
+            return self.fila.etapa(
+                self.job_id, passo.nome, acao="reuse" if passo.reuso is not None else "execute",
+                **artefatos,
+            )
+
+        try:
+            resultado = executar_plano(caso, plano, observar=observar)
+        except CuratedQualityError:
             self.catalogo.registrar_etl(manifesto)
-            self._saida(etl_manifest_path=manifesto, pipeline_run_id=run_id)
+            self._saida(etl_manifest_path=manifesto, pipeline_plan_path=arquivo_plano)
+            raise
+        self._saida(pipeline_plan_path=arquivo_plano)
+        if resultado["arquivo_manifesto"] is not None:
+            self.catalogo.registrar_etl(manifesto)
+            self._saida(etl_manifest_path=manifesto)
 
     def etl(self):
         config = self.parametros.copy()
@@ -127,29 +154,31 @@ class JobOperations:
         )
 
     def publicar(self):
-        from .analytics.build_analytics import recriar_views
+        from .analytics.build_analytics import caminho_manifesto_analytics, recriar_views
 
         if "etl_manifest_path" in self.entradas:
             manifesto = self.catalogo.resolver_caminho(self.entradas["etl_manifest_path"])
             # Registra a linhagem fornecida explicitamente em instalações anteriores ao catálogo.
-            run_id = self.catalogo.registrar_etl(manifesto, importar_snapshot=True)
+            run_id = self.catalogo.registrar_etl(manifesto, importar_snapshot=True, verificar_raw=False)
         else:
             run_id = self.entradas["pipeline_run_id"]
-        manifesto = self.catalogo.etl(run_id)["manifest_path"]
+        manifesto = self.catalogo.etl(run_id, verificar_raw=False)["manifest_path"]
         destino = self.parametros.get("database_path")
         if destino is None:
             pasta = self.paths.analytics / run_id
             destino = self.catalogo.resolver_caminho(pasta / "contract_analytics.duckdb")
-            if destino.exists():
+            if destino.exists() or caminho_manifesto_analytics(destino).exists():
                 destino = pasta / f"contract_analytics_{self.job_id}.duckdb"
         destino = self.catalogo.resolver_caminho(destino)
+        manifesto_analytics = caminho_manifesto_analytics(destino)
         with self.fila.etapa(self.job_id, "build_analytics", input_etl_manifest_path=manifesto,
-                            database_path=destino):
-            if destino.exists():
+                            database_path=destino, step_manifest_path=manifesto_analytics):
+            if destino.exists() or manifesto_analytics.exists():
                 raise FileExistsError(f"O arquivo analítico já existe: {destino}.")
             resultado = recriar_views(manifesto, destino)
             publicacao = self.catalogo.registrar_publicacao(run_id, destino)
-            self._saida(database_path=destino, publication_id=publicacao, views=resultado["views"])
+            self._saida(database_path=destino, analytics_manifest_path=manifesto_analytics,
+                        publication_id=publicacao, views=resultado["views"])
 
     def importar(self):
         with self.fila.etapa(self.job_id, "import"):
