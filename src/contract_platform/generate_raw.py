@@ -133,27 +133,31 @@ def horizonte_dos_argumentos(argumentos, padrao=HORIZONTE_LEGADO):
 
 
 def main():
+    from .job_cli import argumentos_de_submissao, executar_no_terminal, parametros_config
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scenario-id", required=True)
     parser.add_argument("--qtd-empresas", type=int, default=RawGenerationConfig.qtd_empresas)
     parser.add_argument("--seed", type=int)
     parser.add_argument("--data-referencia", type=date.fromisoformat, default=today())
     adicionar_argumentos_financeiros(parser)
+    argumentos_de_submissao(parser)
     argumentos = parser.parse_args()
     try:
         horizonte = horizonte_dos_argumentos(argumentos)
     except ValueError as erro:
         parser.error(str(erro))
-    resultado = gerar_snapshot_inicial(
-        RawGenerationConfig(
-            scenario_id=argumentos.scenario_id,
-            qtd_empresas=argumentos.qtd_empresas,
-            seed=argumentos.seed,
-            data_referencia=argumentos.data_referencia,
-            horizonte_financeiro=horizonte,
-        )
+    config = RawGenerationConfig(
+        scenario_id=argumentos.scenario_id,
+        qtd_empresas=argumentos.qtd_empresas,
+        seed=argumentos.seed,
+        data_referencia=argumentos.data_referencia,
+        horizonte_financeiro=horizonte,
     )
-    print(f"Manifesto RAW: {resultado['arquivo_manifesto']}")
+    saidas = executar_no_terminal(
+        "generate_raw", parametros=parametros_config(config), chave=argumentos.idempotency_key,
+    )
+    print(f"Manifesto RAW: {saidas['raw_manifest_path']}")
 
 
 if __name__ == "__main__":

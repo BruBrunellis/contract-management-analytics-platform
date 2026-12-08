@@ -95,8 +95,17 @@ def _validar_integridade(fontes):
 
 
 def main():
+    from .job_cli import (
+        argumentos_de_submissao,
+        entrada_raw,
+        executar_no_terminal,
+        parametros_config,
+    )
+
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--from-manifest", required=True)
+    parser.add_argument("--from-manifest")
+    parser.add_argument("--scenario-id")
+    parser.add_argument("--snapshot-id")
     parser.add_argument("--data-referencia", required=True, type=date.fromisoformat)
     parser.add_argument("--seed", type=int)
     parser.add_argument(
@@ -119,20 +128,23 @@ def main():
         "--percentual-matrizes-grandes-com-filiais", type=float,
         default=RawUpdateConfig.percentual_matrizes_grandes_com_filiais,
     )
+    argumentos_de_submissao(parser)
     argumentos = parser.parse_args()
-    resultado = atualizar_snapshot(
-        argumentos.from_manifest,
-        RawUpdateConfig(
-            data_referencia=argumentos.data_referencia,
-            seed=argumentos.seed,
-            probabilidade_novos_fornecedores=argumentos.probabilidade_novos_fornecedores,
-            probabilidade_novos_contratos=argumentos.probabilidade_novos_contratos,
-            probabilidade_novos_pagamentos=argumentos.probabilidade_novos_pagamentos,
-            probabilidade_reavaliacao_risco=argumentos.probabilidade_reavaliacao_risco,
-            percentual_matrizes_grandes_com_filiais=argumentos.percentual_matrizes_grandes_com_filiais,
-        ),
+    entradas = entrada_raw(parser, argumentos, "from_manifest")
+    config = RawUpdateConfig(
+        data_referencia=argumentos.data_referencia,
+        seed=argumentos.seed,
+        probabilidade_novos_fornecedores=argumentos.probabilidade_novos_fornecedores,
+        probabilidade_novos_contratos=argumentos.probabilidade_novos_contratos,
+        probabilidade_novos_pagamentos=argumentos.probabilidade_novos_pagamentos,
+        probabilidade_reavaliacao_risco=argumentos.probabilidade_reavaliacao_risco,
+        percentual_matrizes_grandes_com_filiais=argumentos.percentual_matrizes_grandes_com_filiais,
     )
-    print(f"Manifesto RAW: {resultado['arquivo_manifesto']}")
+    saidas = executar_no_terminal(
+        "update_raw", parametros=parametros_config(config), entradas=entradas,
+        chave=argumentos.idempotency_key,
+    )
+    print(f"Manifesto RAW: {saidas['raw_manifest_path']}")
 
 
 if __name__ == "__main__":

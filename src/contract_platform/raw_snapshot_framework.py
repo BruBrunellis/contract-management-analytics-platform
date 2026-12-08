@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 from datetime import date, datetime
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from secrets import token_hex
 
 import pandas as pd
@@ -98,7 +98,7 @@ def gravar_snapshot(
 
 def carregar_manifesto(caminho_manifesto, validar_hash=True):
     """Carrega e valida os artefatos declarados, sem procurar arquivos por glob."""
-    caminho_manifesto = Path(caminho_manifesto)
+    caminho_manifesto = Path(caminho_manifesto).resolve()
     dados = json.loads(caminho_manifesto.read_text(encoding="utf-8"))
     campos = {"scenario_id", "snapshot_id", "as_of_date", "sources"}
     ausentes = campos.difference(dados)
@@ -108,20 +108,33 @@ def carregar_manifesto(caminho_manifesto, validar_hash=True):
         ler_horizonte_financeiro(dados)
     except ValueError as erro:
         raise RawSnapshotError(str(erro)) from erro
-    for nome in SOURCE_FILENAMES:
-        if nome not in dados["sources"]:
-            raise RawSnapshotError(f"Manifesto sem a fonte obrigatória: {nome}.")
-        arquivo = caminho_manifesto.parent / dados["sources"][nome]["path"]
-        if not arquivo.exists():
-            raise RawSnapshotError(f"Arquivo declarado não encontrado: {arquivo}.")
+    for nome, arquivo in caminhos_fontes(dados, caminho_manifesto.parent).items():
         if validar_hash and dados["sources"][nome].get("sha256") != sha256_arquivo(arquivo):
             raise RawSnapshotError(f"Checksum divergente para a fonte {nome}: {arquivo}.")
     return dados
 
 
+def caminhos_fontes(manifesto, diretorio_manifesto):
+    diretorio = Path(diretorio_manifesto).resolve()
+    fontes = manifesto["sources"]
+    for nome in SOURCE_FILENAMES:
+        if nome not in fontes:
+            raise RawSnapshotError(f"Manifesto sem a fonte obrigatória: {nome}.")
+    caminhos = {}
+    for nome, metadados in fontes.items():
+        relativo = Path(metadados["path"])
+        arquivo = (diretorio / relativo).resolve()
+        windows = PureWindowsPath(metadados["path"])
+        if relativo.anchor or windows.anchor or ".." in windows.parts or not arquivo.is_relative_to(diretorio):
+            raise RawSnapshotError(f"Fonte fora do diretório do snapshot: {nome}.")
+        if not arquivo.is_file():
+            raise RawSnapshotError(f"Arquivo declarado não encontrado: {arquivo}.")
+        caminhos[nome] = arquivo
+    return caminhos
+
+
 def carregar_fontes(manifesto, diretorio_manifesto):
     """Lê todas as fontes completas declaradas por um manifesto validado."""
-    diretorio_manifesto = Path(diretorio_manifesto)
     dtypes = {
         "empresas": {"CNPJ": "string", "CNPJ8": "string", "CNPJ_Matriz": "string"},
         "homologacoes_risco": {"Id_Avaliacao_Risco": "string", "CNPJ": "string"},
@@ -130,6 +143,6 @@ def carregar_fontes(manifesto, diretorio_manifesto):
         "pagamentos": {"Cód_Pagamento": "string", "Cód_Contrato": "string", "CNPJ": "string"},
     }
     return {
-        nome: pd.read_csv(diretorio_manifesto / metadados["path"], dtype=dtypes.get(nome))
-        for nome, metadados in manifesto["sources"].items()
+        nome: pd.read_csv(arquivo, dtype=dtypes.get(nome))
+        for nome, arquivo in caminhos_fontes(manifesto, diretorio_manifesto).items()
     }

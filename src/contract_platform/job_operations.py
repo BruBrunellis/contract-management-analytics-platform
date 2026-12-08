@@ -1,0 +1,168 @@
+"""Adaptadores das operações da plataforma para o executor de jobs."""
+
+from datetime import date
+from pathlib import Path
+
+from .catalog import CatalogError, validar_id
+from .contracts import ETL_MANIFEST_FILENAME, RAW_MANIFEST_FILENAME
+
+
+class JobOperations:
+    def __init__(self, fila, job):
+        self.fila = fila
+        self.catalogo = fila.catalogo
+        self.paths = self.catalogo.paths
+        self.job_id = job["job_id"]
+        self.parametros = job["parameters"]
+        self.entradas = job["inputs"]
+
+    def _saida(self, **saidas):
+        relativas = {
+            nome: self.catalogo.caminho_relativo(valor) if isinstance(valor, Path) else valor
+            for nome, valor in saidas.items()
+        }
+        self.fila.registrar_saidas(self.job_id, **relativas)
+
+    def _caminho_raw(self, scenario_id, snapshot_id):
+        scenario_id, snapshot_id = validar_id(scenario_id), validar_id(snapshot_id)
+        caminho = self.paths.raw / scenario_id / snapshot_id / RAW_MANIFEST_FILENAME
+        if caminho != self.catalogo.resolver_caminho(caminho):
+            raise CatalogError(f"Diretório RAW redirecionado: {caminho}.")
+        return caminho
+
+    def _snapshot_entrada(self):
+        if "raw_manifest_path" in self.entradas:
+            caminho = self.catalogo.resolver_caminho(self.entradas["raw_manifest_path"])
+            scenario_id, snapshot_id = self.catalogo.registrar_snapshot(caminho)
+        else:
+            scenario_id, snapshot_id = self.entradas["scenario_id"], self.entradas["snapshot_id"]
+        return self.catalogo.snapshot(scenario_id, snapshot_id)
+
+    def _dados_config(self):
+        from .financial_horizon import HorizonteFinanceiro
+
+        dados = self.parametros.copy()
+        if "data_referencia" in dados:
+            dados["data_referencia"] = date.fromisoformat(dados["data_referencia"])
+        if "horizonte_financeiro" in dados:
+            dados["horizonte_financeiro"] = HorizonteFinanceiro.de_manifesto(
+                dados["horizonte_financeiro"],
+            )
+        return dados
+
+    def _gerar_raw(self, config, snapshot_id):
+        from .generate_raw import gerar_snapshot_inicial
+
+        caminho = self._caminho_raw(config.scenario_id, snapshot_id)
+        with self.fila.etapa(self.job_id, "generate_raw", raw_manifest_path=caminho):
+            gerar_snapshot_inicial(config, self.paths.raw, snapshot_id)
+            self.catalogo.registrar_snapshot(caminho)
+            self._saida(raw_manifest_path=caminho, scenario_id=config.scenario_id,
+                        snapshot_id=snapshot_id)
+        return caminho
+
+    def gerar(self):
+        from .generate_raw import RawGenerationConfig
+        from .raw_snapshot_framework import novo_snapshot_id
+
+        self._gerar_raw(RawGenerationConfig(**self._dados_config()), novo_snapshot_id())
+
+    def atualizar(self):
+        from .raw_snapshot_framework import novo_snapshot_id
+        from .update_raw import RawUpdateConfig, atualizar_snapshot
+
+        pai = self._snapshot_entrada()
+        snapshot_id, scenario_id = novo_snapshot_id(), pai["scenario_id"]
+        caminho = self._caminho_raw(scenario_id, snapshot_id)
+        config = RawUpdateConfig(**self._dados_config())
+        with self.fila.etapa(self.job_id, "update_raw", parent_manifest_path=pai["manifest_path"],
+                            raw_manifest_path=caminho):
+            atualizar_snapshot(pai["manifest_path"], config, self.paths.raw, snapshot_id)
+            self.catalogo.registrar_snapshot(caminho)
+            self._saida(raw_manifest_path=caminho, scenario_id=scenario_id, snapshot_id=snapshot_id)
+
+    def _executar_etl(self, fonte, *, run_id=None, min_curated_match_rate=0.95,
+                      financial_reconciliation_tolerance=0.0):
+        from .curated.reconciliacoes_curated import CuratedQualityError
+        from .run_etl import executar_etl
+
+        run_id = validar_id(run_id if run_id is not None else self.job_id)
+        staging, curated = self.paths.staging / run_id, self.paths.curated / run_id
+        for diretorio in (staging, curated):
+            if diretorio != self.catalogo.resolver_caminho(diretorio):
+                raise CatalogError(f"Diretório ETL redirecionado: {diretorio}.")
+        manifesto = curated / ETL_MANIFEST_FILENAME
+        with self.fila.etapa(self.job_id, "run_etl", input_raw_manifest_path=fonte,
+                            staging_dir=staging, curated_dir=curated, etl_manifest_path=manifesto):
+            try:
+                executar_etl(
+                    fonte, data_dir=self.paths.root, pipeline_run_id=run_id,
+                    min_curated_match_rate=min_curated_match_rate,
+                    financial_reconciliation_tolerance=financial_reconciliation_tolerance,
+                )
+            except CuratedQualityError:
+                self.catalogo.registrar_etl(manifesto)
+                self._saida(etl_manifest_path=manifesto, pipeline_run_id=run_id)
+                raise
+            self.catalogo.registrar_etl(manifesto)
+            self._saida(etl_manifest_path=manifesto, pipeline_run_id=run_id)
+
+    def etl(self):
+        config = self.parametros.copy()
+        run_id = config.pop("pipeline_run_id", None)
+        self._executar_etl(self._snapshot_entrada()["manifest_path"], run_id=run_id, **config)
+
+    def pipeline(self):
+        from .raw_snapshot_framework import novo_snapshot_id
+        from .run_pipeline import PipelineConfig, _config_raw, validar_config
+
+        config = PipelineConfig(**self._dados_config())
+        validar_config(config)
+        snapshot_id = novo_snapshot_id()
+        fonte = self._gerar_raw(_config_raw(config, f"pipeline_{snapshot_id}"), snapshot_id)
+        self._executar_etl(
+            fonte,
+            min_curated_match_rate=config.min_curated_match_rate,
+            financial_reconciliation_tolerance=config.financial_reconciliation_tolerance,
+        )
+
+    def publicar(self):
+        from .analytics.build_analytics import recriar_views
+
+        if "etl_manifest_path" in self.entradas:
+            manifesto = self.catalogo.resolver_caminho(self.entradas["etl_manifest_path"])
+            # Registra a linhagem fornecida explicitamente em instalações anteriores ao catálogo.
+            run_id = self.catalogo.registrar_etl(manifesto, importar_snapshot=True)
+        else:
+            run_id = self.entradas["pipeline_run_id"]
+        manifesto = self.catalogo.etl(run_id)["manifest_path"]
+        destino = self.parametros.get("database_path")
+        if destino is None:
+            pasta = self.paths.analytics / run_id
+            destino = self.catalogo.resolver_caminho(pasta / "contract_analytics.duckdb")
+            if destino.exists():
+                destino = pasta / f"contract_analytics_{self.job_id}.duckdb"
+        destino = self.catalogo.resolver_caminho(destino)
+        with self.fila.etapa(self.job_id, "build_analytics", input_etl_manifest_path=manifesto,
+                            database_path=destino):
+            if destino.exists():
+                raise FileExistsError(f"O arquivo analítico já existe: {destino}.")
+            resultado = recriar_views(manifesto, destino)
+            publicacao = self.catalogo.registrar_publicacao(run_id, destino)
+            self._saida(database_path=destino, publication_id=publicacao, views=resultado["views"])
+
+    def importar(self):
+        with self.fila.etapa(self.job_id, "import"):
+            self._saida(**self.catalogo.importar_manifestos())
+
+
+def executar_operacao(fila, job):
+    operacoes = JobOperations(fila, job)
+    {
+        "generate_raw": operacoes.gerar,
+        "update_raw": operacoes.atualizar,
+        "run_etl": operacoes.etl,
+        "run_pipeline": operacoes.pipeline,
+        "build_analytics": operacoes.publicar,
+        "import": operacoes.importar,
+    }[job["operation"]]()

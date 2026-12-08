@@ -31,6 +31,10 @@ class DataPaths:
         return self.root / "4.analytics"
 
     @property
+    def operational(self):
+        return self.root / "operations"
+
+    @property
     def staging_exceptions(self):
         return self.staging / "exceptions"
 

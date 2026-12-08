@@ -10,7 +10,9 @@ import duckdb
 
 import contract_platform
 from contract_platform.analytics.resources import KPI_DIR
+from contract_platform.catalog import Catalog
 from contract_platform.config import DATA_DIR_ENV
+from contract_platform.jobs import JobQueue
 
 
 def executar_modulo(modulo, argumentos, prefixo, cwd, env):
@@ -53,6 +55,9 @@ def main():
             "Banco DuckDB: ", cwd, env,
         )
         assert db == data_root / "4.analytics" / "wheel-smoke" / "contract_analytics.duckdb"
+        catalogo = Catalog(data_root)
+        assert catalogo.publicacoes("wheel-smoke")[0]["database_path"] == db
+        assert [job["status"] for job in JobQueue(catalogo).listar()] == ["succeeded"] * 3
         with duckdb.connect(str(db), read_only=True) as conexao:
             assert conexao.execute("SELECT count(*) FROM vw_contracts").fetchone()[0] > 0
             consulta = KPI_DIR.joinpath("01_contract_balance_and_consumption.sql")
