@@ -134,11 +134,13 @@ def carregar_fontes(identificador_lote, staging_dir=None):
     return fontes
 
 
-def construir_dim_calendar(fontes, *, horizonte=None):
-    """Gera um calendário diário que cobre todas as datas presentes nas fontes do lote."""
+def intervalo_calendario(fontes, *, horizonte=None):
+    """Calcula o intervalo que cobre os eventos do lote e o horizonte declarado."""
     datas = []
     for tabela, colunas in COLUNAS_DE_DATA.items():
         for coluna in colunas:
+            if coluna == "load_date" and coluna not in fontes[tabela]:
+                continue
             datas.append(pd.to_datetime(fontes[tabela][coluna], errors="coerce"))
     if horizonte is not None:
         inicio = date(horizonte.anos[0], 1, 1)
@@ -149,7 +151,12 @@ def construir_dim_calendar(fontes, *, horizonte=None):
     if datas_presentes.empty:
         raise ValueError("Não há datas válidas nas fontes staging para construir dim_calendar.")
 
-    intervalo = pd.date_range(datas_presentes.min().normalize(), datas_presentes.max().normalize(), freq="D")
+    return pd.date_range(datas_presentes.min().normalize(), datas_presentes.max().normalize(), freq="D")
+
+
+def construir_dim_calendar(fontes, *, horizonte=None):
+    """Gera um calendário diário para o intervalo coberto pelo lote."""
+    intervalo = intervalo_calendario(fontes, horizonte=horizonte)
     calendario = pd.DataFrame({"calendar_date": intervalo.date})
     datas_calendario = pd.to_datetime(calendario["calendar_date"])
     dia_semana = datas_calendario.dt.dayofweek + 1
@@ -206,7 +213,7 @@ def construir_dim_category(fontes):
         ignore_index=True,
     )
     codigos = categorias.dropna().loc[lambda serie: serie.ne("")].drop_duplicates().sort_values()
-    dimensao = pd.DataFrame({"category_code": codigos.to_list()})
+    dimensao = codigos.reset_index(drop=True).to_frame("category_code")
     dimensao["category_key"] = ("CAT-" + dimensao["category_code"]).astype("string")
     taxonomia = dimensao["category_code"].map(TAXONOMIA_CATEGORIAS)
     dimensao["is_taxonomy_mapped"] = taxonomia.notna()

@@ -9,6 +9,7 @@ from datetime import date
 from pathlib import Path
 from secrets import randbits
 
+from .financial_horizon import ler_horizonte_financeiro
 from .raw_snapshot_framework import (
     RawSnapshotError,
     carregar_fontes,
@@ -48,13 +49,14 @@ def atualizar_snapshot(caminho_manifesto, config, raw_dir=None, snapshot_id=None
     """Cria um snapshot filho completo, preservando todo o RAW do pai."""
     caminho_manifesto = Path(caminho_manifesto).resolve()
     pai = carregar_manifesto(caminho_manifesto)
+    horizonte = ler_horizonte_financeiro(pai)
     data_pai = date.fromisoformat(pai["as_of_date"])
     validar_config(config, data_pai)
     seed = config.seed if config.seed is not None else randbits(64)
     rng = random.Random(seed)
     fontes_pai = carregar_fontes(pai, caminho_manifesto.parent)
     _validar_integridade(fontes_pai)
-    fontes, sem_avaliacao = evoluir_fontes(fontes_pai, data_pai, config, rng)
+    fontes, sem_avaliacao = evoluir_fontes(fontes_pai, data_pai, config, rng, horizonte=horizonte)
     _validar_integridade(fontes)
     resumo = resumir_alteracoes(fontes_pai, fontes, sem_avaliacao)
     snapshot_id = novo_snapshot_id(snapshot_id)
@@ -72,6 +74,7 @@ def atualizar_snapshot(caminho_manifesto, config, raw_dir=None, snapshot_id=None
         parametros=parametros,
         tipo="update",
         update_summary=resumo,
+        horizonte_financeiro=horizonte,
     )
     return {"arquivo_manifesto": arquivo, "manifesto": manifesto}
 

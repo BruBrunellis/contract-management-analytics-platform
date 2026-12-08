@@ -7,7 +7,13 @@ from datetime import date, datetime
 from pathlib import Path
 
 from .config import TIMEZONE, GenerationPreset
-from .generate_raw import RawGenerationConfig, gerar_snapshot_inicial
+from .financial_horizon import HORIZONTE_LEGADO, HorizonteFinanceiro
+from .generate_raw import (
+    RawGenerationConfig,
+    adicionar_argumentos_financeiros,
+    gerar_snapshot_inicial,
+    horizonte_dos_argumentos,
+)
 from .generate_raw import validar_config as validar_raw
 from .run_etl import executar_etl
 
@@ -18,6 +24,7 @@ class PipelineConfig(GenerationPreset):
 
     min_curated_match_rate: float = 0.95
     financial_reconciliation_tolerance: float = 0.0
+    horizonte_financeiro: HorizonteFinanceiro = HORIZONTE_LEGADO
 
 
 def converter_data(valor):
@@ -38,6 +45,7 @@ def _config_raw(config, scenario_id):
         limite_exposicao_normal_max=config.limite_exposicao_normal_max,
         limite_exposicao_outlier_min=config.limite_exposicao_outlier_min,
         limite_exposicao_outlier_max=config.limite_exposicao_outlier_max,
+        horizonte_financeiro=config.horizonte_financeiro,
     )
 
 
@@ -84,6 +92,8 @@ def carregar_config(caminho):
     dados = json.loads(Path(caminho).read_text(encoding="utf-8"))
     if "data_referencia" in dados:
         dados["data_referencia"] = converter_data(dados["data_referencia"])
+    if "horizonte_financeiro" in dados:
+        dados["horizonte_financeiro"] = HorizonteFinanceiro.de_manifesto(dados["horizonte_financeiro"])
     return PipelineConfig(**dados)
 
 
@@ -93,17 +103,23 @@ def criar_parser():
     parser.add_argument("--qtd-empresas", type=int)
     parser.add_argument("--seed", type=int)
     parser.add_argument("--data-referencia")
+    adicionar_argumentos_financeiros(parser)
     return parser
 
 
 def main():
-    argumentos = criar_parser().parse_args()
+    parser = criar_parser()
+    argumentos = parser.parse_args()
     config = carregar_config(argumentos.config) if argumentos.config else PipelineConfig()
     for campo, valor in {"qtd_empresas": argumentos.qtd_empresas, "seed": argumentos.seed}.items():
         if valor is not None:
             setattr(config, campo, valor)
     if argumentos.data_referencia:
         config.data_referencia = converter_data(argumentos.data_referencia)
+    try:
+        config.horizonte_financeiro = horizonte_dos_argumentos(argumentos, config.horizonte_financeiro)
+    except ValueError as erro:
+        parser.error(str(erro))
     resultado = executar_pipeline(config)
     print(f"Manifesto RAW: {resultado['arquivo_manifesto_raw']}")
     print(f"Manifesto ETL: {resultado['arquivo_manifesto_etl']}")

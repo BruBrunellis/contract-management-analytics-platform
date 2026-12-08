@@ -10,6 +10,10 @@ from dateutil.relativedelta import relativedelta
 from ..config import TIMEZONE, data_paths
 from ..contracts import SNAPSHOT_ID_PATTERN
 
+COLUNAS_PAGAMENTOS = (
+    "Cód_Contrato", "CNPJ", "Fornecedor", "Cód_Pagamento", "Data_Pagamento",
+    "Valor_Pago", "Centro_Custo", "Categoria",
+)
 MODELOS_PAGAMENTO = ("Mensal variável", "One-shot", "Concentrado")
 PESOS_MODELOS = (0.75, 0.10, 0.15)
 CENTROS_CUSTO_POR_CATEGORIA = {
@@ -261,7 +265,7 @@ def gerar_tabela_spending(df_contratos, df_aditamentos, data_snapshot, data_refe
                         "Categoria": categoria,
                     })
                     pagamento_id += 1
-    return pd.DataFrame(pagamentos)
+    return pd.DataFrame(pagamentos, columns=COLUNAS_PAGAMENTOS)
 
 
 def main():

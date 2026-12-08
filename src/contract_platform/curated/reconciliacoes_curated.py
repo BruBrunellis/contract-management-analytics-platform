@@ -5,12 +5,14 @@ from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
 import pandas as pd
+import pyarrow.parquet as pq
 
 from ..config import data_paths
 from ..contracts import nome_artefato_curated
 
 COLUNAS_LINHAGEM = ["source_file", "source_row_number", "load_date"]
 from ..financial_horizon import HORIZONTE_LEGADO
+from .dim_calendario_categoria import COLUNAS_DE_DATA, intervalo_calendario
 from .fact_fornecedor_financeiro import selecionar_indicadores_financeiros
 
 MAPEAMENTOS_DIRETOS = [
@@ -120,7 +122,10 @@ def carregar_fontes(identificador_lote, staging_dir=None, curated_dir=None, exce
         exceptions_dir = data_paths().curated_exceptions
     fontes = {}
     for tabela, colunas in COLUNAS_STAGING.items():
-        fontes[tabela] = pd.read_parquet(localizar_arquivo(tabela, identificador_lote, staging_dir), columns=colunas)
+        arquivo = localizar_arquivo(tabela, identificador_lote, staging_dir)
+        if tabela in COLUNAS_DE_DATA and "load_date" in pq.read_schema(arquivo).names:
+            colunas = [*colunas, "load_date"]
+        fontes[tabela] = pd.read_parquet(arquivo, columns=colunas)
     for tabela, colunas in COLUNAS_CURATED.items():
         fontes[tabela] = pd.read_parquet(localizar_arquivo(tabela, identificador_lote, curated_dir), columns=colunas)
     empresas = pd.read_parquet(localizar_arquivo("stg_empresas", identificador_lote, staging_dir))
@@ -204,7 +209,7 @@ def _registro_derivado(entity, source_table, curated_table, expected_keys, actua
     }
 
 
-def construir_reconciliacoes(fontes):
+def construir_reconciliacoes(fontes, *, horizonte=None):
     """Calcula controles diretos e invariantes das dimensões derivadas."""
     registros = [_registro_direto(mapeamento, fontes) for mapeamento in MAPEAMENTOS_DIRETOS]
     registros.append(
@@ -229,17 +234,7 @@ def construir_reconciliacoes(fontes):
             fontes["dim_category"]["category_code"],
         )
     )
-    datas = []
-    for tabela, colunas in {
-        "stg_contratos": ["validity_start_date", "validity_end_date", "risk_evaluation_date"],
-        "stg_pagamentos": ["payment_date"],
-        "stg_homologacoes_risco": ["assessment_date", "last_approval_date", "expiration_date"],
-        "stg_aditamentos": ["validity_start_date", "validity_end_date"],
-    }.items():
-        for coluna in colunas:
-            datas.append(pd.to_datetime(fontes[tabela][coluna], errors="coerce"))
-    datas_presentes = pd.concat(datas, ignore_index=True).dropna()
-    intervalo = pd.date_range(datas_presentes.min().normalize(), datas_presentes.max().normalize(), freq="D")
+    intervalo = intervalo_calendario(fontes, horizonte=horizonte)
     registros.append(
         _registro_derivado(
             "dim_calendar",
@@ -317,7 +312,7 @@ def executar_reconciliacoes(
     min_match_rate=0.95,
     financial_tolerance=Decimal("0.00"),
     pipeline_run_id=None,
-    horizonte=HORIZONTE_LEGADO,
+    horizonte=None,
     as_of_date=None,
 ):
     """Publica relatório e índice de exceções e devolve o resultado do quality gate."""
@@ -329,9 +324,10 @@ def executar_reconciliacoes(
         exceptions_dir = data_paths().curated_exceptions
     limiares = QualityThresholds(float(min_match_rate), Decimal(str(financial_tolerance)))
     fontes = carregar_fontes(
-        identificador_lote, staging_dir, curated_dir, exceptions_dir, horizonte=horizonte, as_of_date=as_of_date,
+        identificador_lote, staging_dir, curated_dir, exceptions_dir,
+        horizonte=horizonte or HORIZONTE_LEGADO, as_of_date=as_of_date,
     )
-    relatorio = aplicar_limiares(construir_reconciliacoes(fontes), limiares)
+    relatorio = aplicar_limiares(construir_reconciliacoes(fontes, horizonte=horizonte), limiares)
     indice_excecoes = construir_indice_excecoes(fontes, identificador_lote)
     relatorio.insert(0, "pipeline_run_id", pipeline_run_id or identificador_lote)
     relatorio.insert(1, "source_snapshot_id", identificador_lote)

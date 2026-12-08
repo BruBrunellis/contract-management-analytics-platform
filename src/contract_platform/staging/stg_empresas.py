@@ -80,9 +80,9 @@ def preparar_indicadores_financeiros(df, horizonte):
         erros = pd.Series("", index=df.index, dtype="string")
         coluna = coluna_disponibilidade(ano).lower()
         origem = df.get(coluna, ausentes)
-        datas = pd.to_datetime(origem, format="%Y-%m-%d", errors="coerce").dt.date
+        datas = pd.to_datetime(origem, format="%Y-%m-%d", errors="coerce")
         adicionar_erro(erros, origem.notna() & datas.isna(), "disponibilidade financeira inválida")
-        colunas[coluna] = datas.fillna(periodo.disponivel_em)
+        colunas[coluna] = datas.fillna(pd.Timestamp(periodo.disponivel_em)).dt.date
         for indicador in INDICADORES_FINANCEIROS:
             coluna = f"{indicador.lower()}_{ano}"
             origem = df.get(coluna, ausentes)

@@ -122,8 +122,14 @@ receita nula, assim como um período com receita zero. As razões que
 precisam dessa receita ficam nulas. A data de fechamento fiscal continua
 sendo 31 de dezembro de cada exercício.
 
-O horizonte atual do gerador continua sendo 2022–2026. A parametrização desse
-horizonte está na [issue #60](https://github.com/BruBrunellis/contract-management-analytics-platform/issues/60).
+O horizonte padrão do gerador é 2022–2026. A criação de cenários aceita um
+intervalo diferente e datas de liberação por exercício. O filho herda o
+horizonte, inclusive quando o pai usa o contrato legado. Avançar a referência
+libera valores já preparados para o exercício, quando chega a data
+configurada. Os anos fora do horizonte permanecem sem indicadores.
+Se o fornecedor ainda não tiver avaliação, a primeira liberação de dados
+suficientes permite registrar sua avaliação no dia da liberação.
+Consulte o [exemplo de configuração](../README.md#configurar-o-horizonte-financeiro).
 
 O contrato analítico da carteira ativa usa a última receita publicada no
 snapshot e identifica sua data, conforme a
@@ -151,3 +157,8 @@ saldo e o consumo do filho em `metric_contract_snapshot()` conciliaram com
 Duas atualizações com a mesma seed produziram os mesmos hashes dos cinco
 CSVs e o mesmo resumo de alterações. O manifesto e os cinco CSVs do pai
 mantiveram os hashes SHA-256.
+
+Com o horizonte estendido e a liberação de 2027 configurada para 15/02,
+um snapshot de 14/02/2027 publicou dados até o fechamento de 2026. A
+atualização para 15/02 publicou o exercício de 2027 no DuckDB. Um
+snapshot legado avançado para 2027 continuou com o fechamento de 2026.
