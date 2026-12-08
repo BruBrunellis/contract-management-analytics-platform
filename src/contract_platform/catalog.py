@@ -46,6 +46,10 @@ CREATE TABLE IF NOT EXISTS publications (
     pipeline_run_id TEXT NOT NULL REFERENCES etl_runs (pipeline_run_id),
     database_path TEXT NOT NULL UNIQUE
 );
+CREATE TABLE IF NOT EXISTS active_publication (
+    singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+    publication_id TEXT NOT NULL REFERENCES publications (publication_id)
+);
 """
 
 
@@ -242,11 +246,22 @@ class Catalog:
             raise CatalogError(f"Linhagem ou resultado de qualidade alterado no ETL {pipeline_run_id}.")
         return dict(registro) | {"manifest_path": caminho}
 
-    def registrar_publicacao(self, pipeline_run_id, caminho):
+    def destino_publicado(self, caminho):
+        with self.conexao() as conexao:
+            return conexao.execute(
+                "SELECT 1 FROM publications WHERE database_path = ?", (self.caminho_relativo(caminho),),
+            ).fetchone() is not None
+
+    def registrar_publicacao(self, pipeline_run_id, caminho, *, promover=False):
         import duckdb
 
-        from .analytics.analytics_framework import carregar_entrada
-        from .analytics.build_analytics import VIEWS_ESPERADAS
+        from .analytics.analytics_framework import AnalyticsContractError, carregar_entrada
+        from .analytics.publication import (
+            caminho_manifesto_analytics,
+            ler_manifesto_analytics,
+            validar_banco,
+            validar_manifesto_aprovado,
+        )
 
         etl = self.etl(pipeline_run_id, verificar_raw=False)
         if not etl["quality_passed"]:
@@ -255,31 +270,22 @@ class Catalog:
         arquivo = self.resolver_caminho(caminho)
         if not arquivo.is_file():
             raise CatalogError(f"DuckDB não encontrado: {arquivo}.")
-        try:
-            with duckdb.connect(str(arquivo), read_only=True) as conexao:
-                contexto = conexao.execute(
-                    """SELECT pipeline_run_id, scenario_id, source_snapshot_id,
-                        CAST(as_of_date AS VARCHAR), etl_manifest_path, curated_dir
-                    FROM analytics_run_context"""
-                ).fetchall()
-                views = conexao.execute(
-                    "SELECT table_name FROM information_schema.views WHERE table_schema = 'main'"
-                ).fetchall()
-        except duckdb.Error as erro:
-            raise CatalogError(f"Não foi possível validar o DuckDB {arquivo}: {erro}.") from erro
-        if (
-            len(contexto) != 1
-            or contexto[0][:4] != (
-                pipeline_run_id, etl["scenario_id"], etl["snapshot_id"], entrada.as_of_date,
-            )
-            or self._referencia_legada(contexto[0][4]) != etl["manifest_path"]
-            or self._referencia_legada(contexto[0][5]) != entrada.curated_dir.resolve()
-        ):
-            raise CatalogError(f"Linhagem divergente na publicação {arquivo}.")
-        if not VIEWS_ESPERADAS.issubset(nome for nome, in views):
-            raise CatalogError(f"Views esperadas ausentes na publicação {arquivo}.")
+        caminho_manifesto = self.resolver_caminho(caminho_manifesto_analytics(arquivo))
+        dados = ler_manifesto_analytics(caminho_manifesto) or {}
         relativo = self.caminho_relativo(arquivo)
-        publication_id = uuid5(NAMESPACE_URL, f"{pipeline_run_id}:{relativo}").hex
+        versionada = "publication_version" in dados
+        if promover and not versionada:
+            raise CatalogError("A promoção exige um manifesto de publicação aprovado.")
+        publication_id = (
+            validar_id(dados.get("publication_id")) if versionada
+            else uuid5(NAMESPACE_URL, f"{pipeline_run_id}:{relativo}").hex
+        )
+        try:
+            validar_banco(arquivo, entrada, completo=versionada, resolver=self._referencia_legada)
+            if versionada:
+                validar_manifesto_aprovado(dados, arquivo, entrada)
+        except (AnalyticsContractError, duckdb.Error) as erro:
+            raise CatalogError(f"Não foi possível validar o DuckDB {arquivo}: {erro}.") from erro
         with self.conexao() as conexao:
             cursor = conexao.execute(
                 """INSERT INTO publications VALUES (?, ?, ?)
@@ -289,9 +295,17 @@ class Catalog:
             )
             if not cursor.rowcount:
                 raise CatalogError(f"Publicação conflitante: {arquivo}.")
+            if promover:
+                conexao.execute(
+                    """INSERT INTO active_publication VALUES (1, ?)
+                    ON CONFLICT (singleton) DO UPDATE SET publication_id = excluded.publication_id""",
+                    (publication_id,),
+                )
         return publication_id
 
     def publicacao(self, publication_id):
+        from .analytics.publication import caminho_manifesto_analytics
+
         with self.conexao() as conexao:
             registro = conexao.execute(
                 "SELECT * FROM publications WHERE publication_id = ?", (publication_id,),
@@ -302,7 +316,31 @@ class Catalog:
         if not caminho.is_file():
             raise CatalogError(f"DuckDB não encontrado: {caminho}.")
         etl = self.etl(registro["pipeline_run_id"], verificar_raw=False)
-        return dict(registro) | {"database_path": caminho, "etl": etl}
+        manifesto = self.resolver_caminho(caminho_manifesto_analytics(caminho))
+        return dict(registro) | {
+            "database_path": caminho, "manifest_path": manifesto if manifesto.is_file() else None,
+            "etl": etl,
+        }
+
+    def publicacao_ativa(self):
+        with self.conexao() as conexao:
+            tabela = conexao.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'active_publication'"
+            ).fetchone()
+            registro = conexao.execute(
+                "SELECT publication_id FROM active_publication WHERE singleton = 1"
+            ).fetchone() if tabela is not None else None
+        if registro is None:
+            raise CatalogError("Nenhuma publicação foi promovida.")
+        return self.publicacao(registro["publication_id"])
+
+    @contextmanager
+    def conectar_publicacao(self, publication_id=None):
+        import duckdb
+
+        publicacao = self.publicacao_ativa() if publication_id is None else self.publicacao(publication_id)
+        with duckdb.connect(str(publicacao["database_path"]), read_only=True) as conexao:
+            yield conexao
 
     def cenarios(self):
         with self.conexao() as conexao:
@@ -326,6 +364,8 @@ class Catalog:
         return [self.publicacao(registro["publication_id"]) for registro in registros]
 
     def importar_manifestos(self):
+        from .analytics.publication import caminho_manifesto_analytics, ler_manifesto_analytics
+
         resultado = {"snapshots": [], "etl_runs": [], "publications": [], "errors": []}
         for caminho in sorted(self.paths.raw.glob(f"*/*/{RAW_MANIFEST_FILENAME}")):
             try:
@@ -336,9 +376,14 @@ class Catalog:
             try:
                 run_id = self.registrar_etl(caminho)
                 resultado["etl_runs"].append(run_id)
-                banco = self.paths.analytics / run_id / "contract_analytics.duckdb"
-                if self.resolver_caminho(banco).exists():
-                    resultado["publications"].append(self.registrar_publicacao(run_id, banco))
+            except (ValueError, OSError, KeyError, TypeError) as erro:
+                resultado["errors"].append({"path": str(caminho), "error": str(erro)})
+        for caminho in sorted(self.paths.analytics.glob("*/contract_analytics.duckdb")):
+            try:
+                manifesto = self.resolver_caminho(caminho_manifesto_analytics(caminho))
+                dados = ler_manifesto_analytics(manifesto) or {}
+                run_id = dados.get("pipeline_run_id", caminho.parent.name)
+                resultado["publications"].append(self.registrar_publicacao(run_id, caminho))
             except (ValueError, OSError, KeyError, TypeError) as erro:
                 resultado["errors"].append({"path": str(caminho), "error": str(erro)})
         return resultado

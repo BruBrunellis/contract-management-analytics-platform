@@ -99,7 +99,7 @@ if ($LASTEXITCODE -ne 0 -or -not $manifestoEtl) { throw 'Falha ao processar o sn
 if ($LASTEXITCODE -ne 0) { throw 'Falha ao construir a publicação DuckDB.' }
 ```
 
-Por padrão, o DuckDB fica em `1.data/4.analytics/<pipeline_run_id>/`.
+Por padrão, cada DuckDB fica em `1.data/4.analytics/<publication_id>/`.
 Para reprocessar a mesma entrada, execute esse bloco com o mesmo manifesto
 RAW e um novo ID de execução. A CLI gera esse ID por padrão e aceita
 `--pipeline-run-id` para especificá-lo. As views e consultas disponíveis
@@ -179,9 +179,12 @@ Após uma parada abrupta, o próximo executor marca o job anterior como
 `interrupted`. O comando `job_cli worker` também pode fazer essa recuperação
 e processar o primeiro job pendente.
 
-O build analítico usa o caminho padrão na primeira execução e um novo arquivo
-ao reconstruir a mesma execução do ETL. Com `--database`, informe um arquivo
-novo dentro da raiz de dados.
+Cada build analítico grava um arquivo novo e promove a publicação depois de
+validar qualidade, esquemas e consultas. O CLI imprime o caminho e o ID da
+publicação. Com `--database`, escolha um arquivo novo dentro da raiz de dados.
+O catálogo resolve a publicação ativa e as versões anteriores por ID. Use
+`Catalog.conectar_publicacao(publication_id)` para abrir uma conexão somente
+de leitura com uma versão específica.
 
 ### Planejar e reprocessar etapas do ETL
 
@@ -216,6 +219,26 @@ aprovado só é emitido quando todas as etapas exigidas passam.
 do manifesto aprovado e dos Parquets curated dessa execução. A reconstrução
 valida os hashes declarados e registra as entradas e o hash do banco em um
 manifesto ao lado do DuckDB.
+
+### Exportar uma publicação portátil
+
+O comando materializa as fontes internas no DuckDB exportado e preserva as
+views públicas e as macros de métricas. Por padrão, exporta a publicação ativa.
+Passe `--publication-id` para escolher uma versão anterior aprovada.
+
+```powershell
+& $python -m contract_platform.analytics.export_analytics --output .\exports\contratos.duckdb
+```
+
+Distribua o arquivo exportado. Ele inclui a linhagem da publicação e pode
+ser consultado depois de movido para outro diretório. Para uma versão
+histórica importada, faça um novo build do ETL aprovado para gerar o
+manifesto de publicação exigido pela exportação.
+
+No modo local, mantenha juntos o DuckDB, seu manifesto e o diretório curated
+da execução no caminho original. Preserve esses arquivos enquanto a
+publicação estiver ativa ou houver leitores usando seu ID. O catálogo
+SQLite guarda a referência ativa e os IDs das versões anteriores.
 
 ### Usar o pacote instalado
 

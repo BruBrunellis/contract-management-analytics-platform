@@ -154,7 +154,8 @@ class JobOperations:
         )
 
     def publicar(self):
-        from .analytics.build_analytics import caminho_manifesto_analytics, recriar_views
+        from .analytics.build_analytics import recriar_views
+        from .analytics.publication import caminho_manifesto_analytics
 
         if "etl_manifest_path" in self.entradas:
             manifesto = self.catalogo.resolver_caminho(self.entradas["etl_manifest_path"])
@@ -163,22 +164,23 @@ class JobOperations:
         else:
             run_id = self.entradas["pipeline_run_id"]
         manifesto = self.catalogo.etl(run_id, verificar_raw=False)["manifest_path"]
-        destino = self.parametros.get("database_path")
-        if destino is None:
-            pasta = self.paths.analytics / run_id
-            destino = self.catalogo.resolver_caminho(pasta / "contract_analytics.duckdb")
-            if destino.exists() or caminho_manifesto_analytics(destino).exists():
-                destino = pasta / f"contract_analytics_{self.job_id}.duckdb"
+        publication_id = self.job_id
+        destino = self.parametros.get("database_path") or (
+            self.paths.analytics / publication_id / "contract_analytics.duckdb"
+        )
         destino = self.catalogo.resolver_caminho(destino)
         manifesto_analytics = caminho_manifesto_analytics(destino)
+        self.catalogo.resolver_caminho(manifesto_analytics)
         with self.fila.etapa(self.job_id, "build_analytics", input_etl_manifest_path=manifesto,
                             database_path=destino, step_manifest_path=manifesto_analytics):
-            if destino.exists() or manifesto_analytics.exists():
+            if destino.exists() or manifesto_analytics.exists() or self.catalogo.destino_publicado(destino):
                 raise FileExistsError(f"O arquivo analítico já existe: {destino}.")
-            resultado = recriar_views(manifesto, destino)
-            publicacao = self.catalogo.registrar_publicacao(run_id, destino)
-            self._saida(database_path=destino, analytics_manifest_path=manifesto_analytics,
-                        publication_id=publicacao, views=resultado["views"])
+            resultado = recriar_views(manifesto, destino, publication_id=publication_id)
+        with self.fila.etapa(self.job_id, "promote_analytics", database_path=destino,
+                            step_manifest_path=manifesto_analytics):
+            self.catalogo.registrar_publicacao(run_id, destino, promover=True)
+        self._saida(database_path=destino, analytics_manifest_path=manifesto_analytics,
+                    publication_id=publication_id, views=resultado["views"])
 
     def importar(self):
         with self.fila.etapa(self.job_id, "import"):

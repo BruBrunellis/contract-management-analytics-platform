@@ -10,6 +10,10 @@ from ..config import DataPaths
 from ..contracts import ARTEFATOS_CURATED, ETL_MANIFEST_VERSION, nome_artefato_curated
 from ..raw_snapshot_framework import sha256_arquivo
 
+COLUNAS_MONETARIAS = (
+    "original_value", "total_value", "balance_value", "payment_value", "amendment_value",
+)
+
 
 class AnalyticsContractError(ValueError):
     """Indica um manifesto ETL ou artefato curated impróprio para consumo."""
@@ -78,10 +82,10 @@ def carregar_entrada(caminho_manifesto):
     )
 
 
-def caminho_banco_padrao(entrada):
+def caminho_banco_padrao(entrada, publication_id=None):
     """Deriva um banco local isolado a partir do diretório `1.data`."""
     data_dir = entrada.etl_manifest_path.parents[2]
-    return DataPaths(data_dir).analytics / entrada.pipeline_run_id / "contract_analytics.duckdb"
+    return DataPaths(data_dir).analytics / (publication_id or entrada.pipeline_run_id) / "contract_analytics.duckdb"
 
 
 def literal_sql(valor):
@@ -93,9 +97,18 @@ def criar_views_de_fonte(conexao, entrada):
     """Expõe Parquets curated como fontes internas das views analíticas."""
     for nome, arquivo in entrada.artifacts.items():
         consulta = f"SELECT * FROM read_parquet({literal_sql(arquivo.as_posix())})"
+        esquema = {
+            coluna: tipo for coluna, tipo, *_ in conexao.execute(f"DESCRIBE {consulta}").fetchall()
+        }
+        # Parquets vazios podem não declarar precisão para colunas monetárias.
+        ajustes = [
+            f"CAST({coluna} AS DECIMAL(18, 2)) AS {coluna}"
+            for coluna in COLUNAS_MONETARIAS if esquema.get(coluna) == '"NULL"'
+        ]
+        if ajustes:
+            consulta = f"SELECT * REPLACE ({', '.join(ajustes)}) FROM ({consulta})"
         if nome == "fact_supplier_financial":
-            colunas = {linha[0] for linha in conexao.execute(f"DESCRIBE {consulta}").fetchall()}
-            if "financial_available_date" not in colunas:
+            if "financial_available_date" not in esquema:
                 consulta = f"SELECT *, make_date(financial_year, 1, 1) AS financial_available_date FROM ({consulta})"
             consulta = (
                 f"SELECT * REPLACE (CAST(financial_available_date AS DATE) AS financial_available_date) "
