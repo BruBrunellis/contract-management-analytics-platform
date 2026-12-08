@@ -98,16 +98,21 @@ def carregar_config(caminho):
 
 
 def criar_parser():
+    from .job_cli import argumentos_de_submissao
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", help="Caminho para configuração JSON.")
     parser.add_argument("--qtd-empresas", type=int)
     parser.add_argument("--seed", type=int)
     parser.add_argument("--data-referencia")
     adicionar_argumentos_financeiros(parser)
+    argumentos_de_submissao(parser)
     return parser
 
 
 def main():
+    from .job_cli import executar_no_terminal, parametros_config
+
     parser = criar_parser()
     argumentos = parser.parse_args()
     config = carregar_config(argumentos.config) if argumentos.config else PipelineConfig()
@@ -120,9 +125,11 @@ def main():
         config.horizonte_financeiro = horizonte_dos_argumentos(argumentos, config.horizonte_financeiro)
     except ValueError as erro:
         parser.error(str(erro))
-    resultado = executar_pipeline(config)
-    print(f"Manifesto RAW: {resultado['arquivo_manifesto_raw']}")
-    print(f"Manifesto ETL: {resultado['arquivo_manifesto_etl']}")
+    saidas = executar_no_terminal(
+        "run_pipeline", parametros=parametros_config(config), chave=argumentos.idempotency_key,
+    )
+    print(f"Manifesto RAW: {saidas['raw_manifest_path']}")
+    print(f"Manifesto ETL: {saidas['etl_manifest_path']}")
 
 
 if __name__ == "__main__":

@@ -174,12 +174,20 @@ def executar_etl(
 
 
 def main():
+    from .job_cli import argumentos_de_submissao, entrada_raw, executar_no_terminal
+
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--raw-manifest", required=True)
+    parser.add_argument("--raw-manifest")
+    parser.add_argument("--scenario-id")
+    parser.add_argument("--snapshot-id")
     parser.add_argument("--pipeline-run-id")
+    argumentos_de_submissao(parser)
     argumentos = parser.parse_args()
-    resultado = executar_etl(argumentos.raw_manifest, pipeline_run_id=argumentos.pipeline_run_id)
-    print(f"Manifesto ETL: {resultado['arquivo_manifesto']}")
+    saidas = executar_no_terminal(
+        "run_etl", parametros={"pipeline_run_id": argumentos.pipeline_run_id},
+        entradas=entrada_raw(parser, argumentos, "raw_manifest"), chave=argumentos.idempotency_key,
+    )
+    print(f"Manifesto ETL: {saidas['etl_manifest_path']}")
 
 
 if __name__ == "__main__":

@@ -150,6 +150,39 @@ e processar o filho. A atualização herda o horizonte do pai. O manifesto
 ETL e `analytics_run_context` exibem a referência do cenário e o último
 fechamento financeiro publicado.
 
+### Consultar o catálogo e os jobs
+
+Os comandos de escrita registram um job em `operations/catalog.sqlite3`, sob
+`CONTRACT_PLATFORM_DATA_DIR`, e executam o processamento em outro processo.
+Use a mesma raiz para compartilhar a fila entre terminais. O ID do job aparece
+na saída de diagnóstico e os caminhos dos artefatos continuam na saída padrão.
+
+```powershell
+& $python -m contract_platform.job_cli import
+& $python -m contract_platform.job_cli list
+& $python -m contract_platform.job_cli status <job-id>
+```
+
+O comando `import` registra os manifestos RAW e ETL já existentes na estrutura
+da raiz, além dos bancos DuckDB no caminho padrão cuja linhagem é confirmada.
+O relatório inclui os artefatos rejeitados e o motivo. Depois de importar,
+`update_raw` e `run_etl` aceitam `--scenario-id` com `--snapshot-id`, e o build
+analítico aceita `--etl-run-id`. Os comandos também aceitam os manifestos
+explícitos na raiz configurada.
+
+Use `--idempotency-key` para repetir uma submissão com a mesma operação,
+entradas e parâmetros. Para uma nova tentativa após falha ou interrupção,
+use uma chave nova ou omita a opção. Se tiver informado `--pipeline-run-id`,
+escolha um ID novo para a tentativa. O status mostra tanto as saídas
+registradas quanto os caminhos previstos das etapas que ficaram incompletas.
+Após uma parada abrupta, o próximo executor marca o job anterior como
+`interrupted`. O comando `job_cli worker` também pode fazer essa recuperação
+e processar o primeiro job pendente.
+
+O build analítico usa o caminho padrão na primeira execução e um novo arquivo
+ao reconstruir a mesma execução do ETL. Com `--database`, informe um arquivo
+novo dentro da raiz de dados.
+
 ### Usar o pacote instalado
 
 Na raiz do checkout, execute `uv sync --locked --no-dev --no-editable`. Use o

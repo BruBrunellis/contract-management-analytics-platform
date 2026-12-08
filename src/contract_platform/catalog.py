@@ -158,17 +158,22 @@ class Catalog:
             raise CatalogError(f"Manifesto RAW alterado desde o registro: {caminho}.")
         return dict(registro) | {"manifest_path": caminho, "metadata": metadados}
 
-    def _ler_etl(self, caminho):
+    def _ler_etl(self, caminho, *, importar_snapshot=False):
         arquivo = self.resolver_caminho(caminho, base=self.paths.curated)
         dados = json.loads(arquivo.read_text(encoding="utf-8"))
         run_id = validar_id(dados["pipeline_run_id"])
         if arquivo != self.paths.curated / run_id / ETL_MANIFEST_FILENAME:
             raise CatalogError(f"Manifesto ETL incompatível com a execução: {arquivo}.")
-        snapshot = self.snapshot(dados["scenario_id"], dados["source_snapshot_id"])
-        if (
-            self._referencia_legada(dados["raw_manifest"]) != snapshot["manifest_path"]
-            or dados["as_of_date"] != snapshot["as_of_date"]
-        ):
+        scenario_id = validar_id(dados["scenario_id"])
+        snapshot_id = validar_id(dados["source_snapshot_id"])
+        origem = self._referencia_legada(dados["raw_manifest"])
+        esperado = self.paths.raw / scenario_id / snapshot_id / RAW_MANIFEST_FILENAME
+        if origem != esperado:
+            raise CatalogError(f"Linhagem RAW divergente no ETL {run_id}.")
+        if importar_snapshot:
+            self.registrar_snapshot(origem)
+        snapshot = self.snapshot(scenario_id, snapshot_id)
+        if dados["as_of_date"] != snapshot["as_of_date"]:
             raise CatalogError(f"Linhagem RAW divergente no ETL {run_id}.")
         for camada in ("staging", "curated"):
             pasta = self._referencia_legada(dados["directories"][camada])
@@ -181,8 +186,8 @@ class Catalog:
             raise CatalogError(f"Resultado de qualidade inválido no ETL {run_id}.")
         return arquivo, dados
 
-    def registrar_etl(self, caminho):
-        arquivo, dados = self._ler_etl(caminho)
+    def registrar_etl(self, caminho, *, importar_snapshot=False):
+        arquivo, dados = self._ler_etl(caminho, importar_snapshot=importar_snapshot)
         run_id = dados["pipeline_run_id"]
         with self.conexao() as conexao:
             cursor = conexao.execute(

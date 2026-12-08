@@ -50,13 +50,26 @@ def recriar_views(caminho_manifesto, database_path=None):
 
 
 def main():
+    from ..job_cli import argumentos_de_submissao, executar_no_terminal
+
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--etl-manifest", required=True)
+    entrada = parser.add_mutually_exclusive_group(required=True)
+    entrada.add_argument("--etl-manifest")
+    entrada.add_argument("--etl-run-id")
     parser.add_argument("--database", help="Caminho opcional para o arquivo .duckdb.")
+    argumentos_de_submissao(parser)
     argumentos = parser.parse_args()
-    resultado = recriar_views(argumentos.etl_manifest, argumentos.database)
-    print(f"Banco DuckDB: {resultado['database_path']}")
-    print(f"Views: {', '.join(resultado['views'])}")
+    if argumentos.etl_manifest:
+        entradas = {"etl_manifest_path": str(Path(argumentos.etl_manifest).absolute())}
+    else:
+        entradas = {"pipeline_run_id": argumentos.etl_run_id}
+    destino = str(Path(argumentos.database).absolute()) if argumentos.database else None
+    saidas = executar_no_terminal(
+        "build_analytics", parametros={"database_path": destino}, entradas=entradas,
+        chave=argumentos.idempotency_key,
+    )
+    print(f"Banco DuckDB: {saidas['database_path']}")
+    print(f"Views: {', '.join(saidas['views'])}")
 
 
 if __name__ == "__main__":
