@@ -1,4 +1,4 @@
-"""Prepara publicações descartáveis para o teste de navegador do portal."""
+"""Serve catálogos descartáveis para os testes de navegador do portal."""
 
 import sys
 from datetime import date
@@ -17,6 +17,11 @@ from contract_platform.operations import Operacoes
 
 def main():
     with TemporaryDirectory(prefix="portal-categoria-") as tmp:
+        portal_dir = Path(__file__).resolve().parents[1] / "portal" / "dist"
+        if sys.argv[2:] == ["operations"]:
+            app = criar_app(root=tmp, portal_dir=portal_dir, token="portal-e2e")
+            uvicorn.run(app, host="127.0.0.1", port=int(sys.argv[1]), proxy_headers=False)
+            return
         fila = JobQueue(Catalog(tmp))
         operacoes = Operacoes(fila)
         for nome, referencia, seed in (
@@ -30,7 +35,6 @@ def main():
             job = fila.consultar(job_id)
             if job["status"] != "succeeded":
                 raise RuntimeError(job["error"])
-        portal_dir = Path(__file__).resolve().parents[1] / "portal" / "dist"
         app = criar_app(root=tmp, iniciar_executor=False, portal_dir=portal_dir)
         uvicorn.run(app, host="127.0.0.1", port=int(sys.argv[1]), proxy_headers=False)
 

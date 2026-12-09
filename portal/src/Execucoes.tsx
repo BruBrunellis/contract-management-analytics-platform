@@ -1,10 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { calendar, integer, nomeEscopo, useQuery } from './api';
 import type { Publication } from './api';
 import { OperationForm } from './OperationForm';
 import { Mensagem } from './Status';
-import { jobStatusLabels, snapshotUrl, useJobSubmission } from './operationsApi';
+import { jobStatusLabels, operationLabels, snapshotUrl, useJobSubmission } from './operationsApi';
 import type { Diagnostics, JobSummary, Scenario, Snapshot } from './operationsApi';
+import { jobIsFinished, useJob } from './jobQueries';
+import type { JobDetail } from './jobQueries';
 
 const estadosSnapshot: Record<Snapshot['status'], string> = {
   unprocessed: 'RAW pendente', quality_failed: 'Falha na qualidade',
@@ -14,10 +16,17 @@ const estadosWorker: Record<Diagnostics['worker'], string> = {
   disabled: 'Desativado neste servidor', running: 'Disponível', stopped: 'Indisponível',
 };
 const nomesOperacao: Record<string, string> = {
+  ...operationLabels, create: operationLabels.create_raw,
   operate_platform: 'Operação de dados', update_raw: 'Atualizar apenas RAW',
   generate_raw: 'Gerar RAW', run_etl: 'Executar etapas', run_pipeline: 'Pipeline completo',
   build_analytics: 'Publicar análise', import: 'Importar dados',
 };
+const nomesEtapa: Record<string, string> = {
+  check_scenario: 'Verificar cenário', generate_raw: 'Gerar RAW', update_raw: 'Atualizar RAW',
+  plan_etl: 'Planejar ETL', quality: 'Validar qualidade',
+  build_analytics: 'Construir publicação', promote_analytics: 'Promover publicação',
+};
+const nomeEtapa = (stage: string) => nomesEtapa[stage] ?? nomeEscopo(stage);
 const horarios = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
 const horario = (value: string) => horarios.format(new Date(value));
 
@@ -43,10 +52,71 @@ function Diagnostico({ data }: { data: Diagnostics }) {
   </dl>;
 }
 
-export function Execucoes({ activePublication, token, setToken }: {
+function texto(value: unknown) {
+  return typeof value === 'string' ? value : undefined;
+}
+
+function Progresso({ job, openPublication }: { job: JobDetail; openPublication: (publication: Publication) => void }) {
+  const scenario = texto(job.outputs.scenario_id) ?? texto(job.inputs.scenario_id);
+  const snapshotId = texto(job.outputs.snapshot_id) ?? texto(job.inputs.snapshot_id);
+  const snapshots = useQuery<Snapshot[]>(scenario && snapshotId ? snapshotUrl(scenario) : null);
+  const snapshot = snapshots.estado.status === 'ready'
+    ? snapshots.estado.data.find(item => item.snapshot_id === snapshotId) : undefined;
+  const publicationId = job.status === 'succeeded' ? texto(job.outputs.publication_id) : undefined;
+  const publication = useQuery<Publication>(
+    publicationId ? `/api/publications/${encodeURIComponent(publicationId)}` : null,
+  );
+  const action = texto(job.parameters.action) ?? job.operation;
+
+  return <>
+    <div className="operation-current" role="status" aria-label="Estado da execução">
+      <strong>{jobStatusLabels[job.status]}</strong>
+      {job.stage && <p>{jobIsFinished(job) ? 'Última etapa' : 'Etapa atual'} · {nomeEtapa(job.stage)}</p>}
+    </div>
+    <dl className="operation-facts">
+      <div><dt>Operação</dt><dd>{nomesOperacao[action] ?? action}</dd></div>
+      <div><dt>ID da execução</dt><dd><code>{job.job_id}</code></dd></div>
+      <div><dt>Enfileirada em</dt><dd>{horario(job.queued_at)}</dd></div>
+      {job.started_at && <div><dt>Iniciada em</dt><dd>{horario(job.started_at)}</dd></div>}
+      {job.finished_at && <div><dt>Finalizada em</dt><dd>{horario(job.finished_at)}</dd></div>}
+      {scenario && <div><dt>Cenário da execução</dt><dd>{scenario}</dd></div>}
+      {snapshotId && <div><dt>Snapshot da execução</dt><dd><code>{snapshotId}</code></dd></div>}
+    </dl>
+    {job.error && <Mensagem tipo="error" titulo={job.status === 'interrupted' ? 'A execução foi interrompida'
+      : 'A execução falhou'} descricao={job.error.message} />}
+    {job.steps.length > 0 && <ol className="job-steps" aria-label="Etapas registradas">
+      {job.steps.map((step, index) => <li key={`${step.stage}-${index}`}>
+        <strong>{nomeEtapa(step.stage)}</strong>
+        <span>{jobStatusLabels[step.status]}{step.action === 'reuse' && ' · Reuso'}</span>
+        <p>{horario(step.started_at)}{step.finished_at && ` – ${horario(step.finished_at)}`}</p>
+        {Object.keys(step.artifacts).length > 0 && <details open={step.status === 'failed' || undefined}>
+          <summary>Evidências</summary>
+          <ul>
+            {Object.entries(step.artifacts).map(([name, path]) => <li key={name}><code>{path}</code></li>)}
+          </ul>
+        </details>}
+      </li>)}
+    </ol>}
+    {snapshot && <><h3>Contagens RAW do snapshot</h3><Contagens snapshot={snapshot} /></>}
+    {publicationId && publication.estado.status === 'loading' && <Mensagem tipo="loading" titulo="Carregando publicação aprovada" />}
+    {publicationId && publication.estado.status === 'error' && <Mensagem tipo="error"
+      titulo="Publicação aprovada indisponível" descricao={publication.estado.message} acao={publication.repetir} />}
+    {publication.estado.status === 'ready' && <div className="operation-current">
+      <strong>Nova publicação aprovada</strong>
+      <p>{publication.estado.data.scenario_id} · {calendar(publication.estado.data.as_of_date)}</p>
+      <button className="primary-button" type="button" onClick={() => {
+        if (publication.estado.status === 'ready') openPublication(publication.estado.data);
+      }}>Abrir publicação</button>
+    </div>}
+  </>;
+}
+
+export function Execucoes({ activePublication, token, setToken, refreshPublications, openPublication }: {
   activePublication: Publication | undefined;
   token: string;
   setToken: (value: string) => void;
+  refreshPublications: () => void;
+  openPublication: (publication: Publication) => void;
 }) {
   const [scenario, setScenario] = useState('');
   const [snapshotId, setSnapshotId] = useState('');
@@ -61,11 +131,29 @@ export function Execucoes({ activePublication, token, setToken }: {
   const history = useQuery<JobSummary[]>('/api/jobs');
   const diagnostics = useQuery<Diagnostics>('/api/operations/diagnostics');
   const refreshHistory = history.repetir;
-  const jobId = submission.receipt?.jobId;
+  const refreshScenarios = scenarios.repetir;
+  const refreshSnapshots = snapshots.repetir;
+  const refreshDiagnostics = diagnostics.repetir;
+  const latestJob = submission.receipt?.jobId;
+  const [inspected, setInspected] = useState<{ jobId: string; after?: string }>();
+  const detail = useRef<HTMLElement>(null);
+  const jobId = inspected && inspected.after === latestJob ? inspected.jobId : latestJob;
+  const result = useJob(jobId);
+  const job = result?.job;
+  const finishedId = job && jobIsFinished(job) ? job.job_id : undefined;
 
   useEffect(() => {
-    if (jobId) refreshHistory();
-  }, [jobId, refreshHistory]);
+    if (latestJob) refreshHistory();
+  }, [latestJob, refreshHistory]);
+
+  useEffect(() => {
+    if (!finishedId) return;
+    refreshHistory();
+    refreshScenarios();
+    refreshSnapshots();
+    refreshDiagnostics();
+    refreshPublications();
+  }, [finishedId, refreshHistory, refreshScenarios, refreshSnapshots, refreshDiagnostics, refreshPublications]);
 
   return <>
     <header className="page-heading"><h1>Dados e execuções</h1></header>
@@ -128,9 +216,15 @@ export function Execucoes({ activePublication, token, setToken }: {
         </div>}
         <OperationForm snapshot={snapshot} token={token} submit={submission.submit}
           blocked={submission.pending !== null || submission.busy} />
-        {jobId && <p className="operation-note" role="status">Execução registrada <code>{jobId}</code></p>}
       </section>
     </div>
+    {jobId && <section className="card operation-panel" ref={detail} tabIndex={-1}
+      aria-labelledby="execution-heading">
+      <h2 id="execution-heading">Detalhe da execução</h2>
+      {result?.error && <Mensagem tipo="error" titulo="Progresso indisponível" descricao={result.error} />}
+      {!job && !result?.error && <Mensagem tipo="loading" titulo="Carregando execução" />}
+      {job && <Progresso job={job} openPublication={openPublication} />}
+    </section>}
     <section className="card operation-panel">
       <h2>Histórico de execuções</h2>
       {history.estado.status === 'loading' && <Mensagem tipo="loading" titulo="Carregando execuções" />}
@@ -143,8 +237,12 @@ export function Execucoes({ activePublication, token, setToken }: {
             <th scope="col">Estado</th><th scope="col">Enfileirada em</th>
           </tr></thead><tbody>
             {history.estado.data.map(job => <tr key={job.job_id}>
-              <td><code title={job.job_id}>{job.job_id.slice(0, 8)}</code></td>
-              <td>{nomesOperacao[job.operation] ?? job.operation}</td><td>{job.stage ?? '—'}</td>
+              <td><button className="text-button" type="button" aria-pressed={jobId === job.job_id}
+                aria-label={`Consultar execução ${job.job_id}`} title={job.job_id} onClick={() => {
+                  setInspected({ jobId: job.job_id, after: latestJob });
+                  requestAnimationFrame(() => detail.current?.focus());
+                }}><code>{job.job_id.slice(0, 8)}</code></button></td>
+              <td>{nomesOperacao[job.operation] ?? job.operation}</td><td>{job.stage ? nomeEtapa(job.stage) : '—'}</td>
               <td>{jobStatusLabels[job.status]}</td><td>{horario(job.queued_at)}</td>
             </tr>)}
           </tbody></table>

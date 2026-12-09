@@ -187,6 +187,18 @@ cabeçalho. A posição acumulada e o valor por escopo seguem a data de corte.
 Os cards anuais, o spending mensal e o ranking de fornecedores seguem o ano
 selecionado. A comparação móvel usa a data do snapshot como fim da janela.
 
+Na página **Dados e execuções**, use o token exibido no terminal ou definido
+em `CONTRACT_PLATFORM_API_TOKEN`. Para começar com o catálogo vazio, execute
+**Criar cenário e preparar dashboard**. Para atualizar a publicação, escolha
+um cenário e snapshot e use **Atualizar e publicar**. Para reexecutar o ETL
+sobre o mesmo RAW, use **Processar e publicar snapshot**. As etapas reais
+aparecem no detalhe da execução. Quando o job aprova uma publicação, use
+**Abrir publicação** para carregar a versão resultante.
+
+Se a resposta da submissão se perder, volte a **Dados e execuções** na mesma
+aba e use **Retomar submissão**. O navegador reapresenta o mesmo pedido, com a
+mesma chave. Recarregar a página exige informar novamente o token.
+
 Os gráficos usam Chart.js com os controladores de linha e barra, tooltips
 e botões de série. Cada gráfico oferece uma tabela de dados acessível por
 teclado. O código dos gráficos é carregado com a rota de categoria.
