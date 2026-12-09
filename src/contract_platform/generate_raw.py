@@ -133,7 +133,8 @@ def horizonte_dos_argumentos(argumentos, padrao=HORIZONTE_LEGADO):
 
 
 def main():
-    from .job_cli import argumentos_de_submissao, executar_no_terminal, parametros_config
+    from .config import parametros_config
+    from .job_cli import argumentos_de_submissao, executar_no_terminal
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scenario-id", required=True)

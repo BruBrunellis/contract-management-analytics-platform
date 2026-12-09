@@ -68,6 +68,40 @@ if (-not $env:CONTRACT_PLATFORM_DATA_DIR) {
 
 No Linux, o interpretador fica em `.venv/bin/python`.
 
+### Operar pelo menu ou pelo CLI
+
+Abra o menu com `contract-platform menu` no ambiente ativado ou execute
+`& $python -m contract_platform menu` com o interpretador do quickstart.
+O menu seleciona os snapshots pelo catálogo e mostra data de referência,
+seed, contagens RAW, estado do processamento e publicação aprovada. A tabela
+mostra os subcomandos equivalentes.
+
+| Ação | Subcomando de `contract-platform` | Resultado |
+| --- | --- | --- |
+| Criar cenário RAW | `data create --scenario-id compras` | Cria o snapshot inicial de um novo cenário. |
+| Atualizar apenas RAW | `data update --scenario-id compras --snapshot-id ID --as-of 2026-09-30` | Cria um filho. O menu mostra o snapshot como sem processamento. |
+| Executar etapas específicas | `pipeline stages --scenario-id compras --snapshot-id ID --stage stg_pagamentos` | Inclui as dependências da etapa, com reuso opcional por `--reuse-run-id`. |
+| Processar e publicar | `pipeline run --scenario-id compras --snapshot-id ID` | Executa o ETL e publica o DuckDB a partir do snapshot escolhido. |
+| Atualizar e publicar o filho | `data update --scenario-id compras --snapshot-id ID --as-of 2026-09-30 --process` | Cria o filho e publica o DuckDB após o ETL aprovado. |
+| Criar cenário e preparar dashboard | `data create --scenario-id compras --prepare` | Gera o RAW inicial, processa o snapshot e promove a publicação aprovada. |
+| Importar manifestos existentes | `import` | Registra os cenários e artefatos da raiz configurada. |
+| Consultar histórico | `jobs list` ou `jobs status JOB_ID` | Mostra o estado, as etapas e os caminhos de evidências de uma execução. |
+| Diagnosticar ambiente | `doctor` | Mostra versões, raiz de dados, catálogo e publicação ativa. |
+
+Comece com um cenário independente e consulte os IDs pelo catálogo.
+
+```powershell
+& $python -m contract_platform data create --scenario-id compras --qtd-empresas 20 `
+  --seed 42 --as-of 2026-07-30 --prepare
+& $python -m contract_platform data list --scenario-id compras
+```
+
+Em `pipeline stages`, use `--plan` para consultar o plano e `--expect-plan`
+para exigir a mesma impressão digital na execução. O CLI imprime o
+progresso em stderr e o resultado em JSON em stdout. Nas operações de
+escrita, `--idempotency-key` reaproveita uma submissão idêntica.
+Os exemplos por manifesto a seguir continuam disponíveis.
+
 ### Criar um cenário
 
 O exemplo usa 20 matrizes e uma seed fixa. Cada execução desse bloco escolhe

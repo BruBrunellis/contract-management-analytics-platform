@@ -38,10 +38,10 @@ class JobOperations:
             scenario_id, snapshot_id = self.entradas["scenario_id"], self.entradas["snapshot_id"]
         return self.catalogo.snapshot(scenario_id, snapshot_id)
 
-    def _dados_config(self):
+    def _dados_config(self, parametros=None):
         from .financial_horizon import HorizonteFinanceiro
 
-        dados = self.parametros.copy()
+        dados = (self.parametros if parametros is None else parametros).copy()
         if "data_referencia" in dados:
             dados["data_referencia"] = date.fromisoformat(dados["data_referencia"])
         if "horizonte_financeiro" in dados:
@@ -68,18 +68,22 @@ class JobOperations:
         self._gerar_raw(RawGenerationConfig(**self._dados_config()), novo_snapshot_id())
 
     def atualizar(self):
+        self._atualizar_raw(self._dados_config())
+
+    def _atualizar_raw(self, dados):
         from .raw_snapshot_framework import novo_snapshot_id
         from .update_raw import RawUpdateConfig, atualizar_snapshot
 
         pai = self._snapshot_entrada()
         snapshot_id, scenario_id = novo_snapshot_id(), pai["scenario_id"]
         caminho = self._caminho_raw(scenario_id, snapshot_id)
-        config = RawUpdateConfig(**self._dados_config())
+        config = RawUpdateConfig(**dados)
         with self.fila.etapa(self.job_id, "update_raw", parent_manifest_path=pai["manifest_path"],
                             raw_manifest_path=caminho):
             atualizar_snapshot(pai["manifest_path"], config, self.paths.raw, snapshot_id)
             self.catalogo.registrar_snapshot(caminho)
             self._saida(raw_manifest_path=caminho, scenario_id=scenario_id, snapshot_id=snapshot_id)
+        return caminho
 
     def _executar_etl(self, fonte, *, run_id=None, min_curated_match_rate=0.95,
                       financial_reconciliation_tolerance=0.0, etapas=("quality",),
@@ -133,6 +137,7 @@ class JobOperations:
         if resultado["arquivo_manifesto"] is not None:
             self.catalogo.registrar_etl(manifesto)
             self._saida(etl_manifest_path=manifesto)
+        return run_id
 
     def etl(self):
         config = self.parametros.copy()
@@ -154,20 +159,21 @@ class JobOperations:
         )
 
     def publicar(self):
-        from .analytics.build_analytics import recriar_views
-        from .analytics.publication import caminho_manifesto_analytics
-
         if "etl_manifest_path" in self.entradas:
             manifesto = self.catalogo.resolver_caminho(self.entradas["etl_manifest_path"])
             # Registra a linhagem fornecida explicitamente em instalações anteriores ao catálogo.
             run_id = self.catalogo.registrar_etl(manifesto, importar_snapshot=True, verificar_raw=False)
         else:
             run_id = self.entradas["pipeline_run_id"]
+        self._publicar_etl(run_id, self.parametros.get("database_path"))
+
+    def _publicar_etl(self, run_id, destino=None):
+        from .analytics.build_analytics import recriar_views
+        from .analytics.publication import caminho_manifesto_analytics
+
         manifesto = self.catalogo.etl(run_id, verificar_raw=False)["manifest_path"]
         publication_id = self.job_id
-        destino = self.parametros.get("database_path") or (
-            self.paths.analytics / publication_id / "contract_analytics.duckdb"
-        )
+        destino = destino or self.paths.analytics / publication_id / "contract_analytics.duckdb"
         destino = self.catalogo.resolver_caminho(destino)
         manifesto_analytics = caminho_manifesto_analytics(destino)
         self.catalogo.resolver_caminho(manifesto_analytics)
@@ -181,6 +187,31 @@ class JobOperations:
             self.catalogo.registrar_publicacao(run_id, destino, promover=True)
         self._saida(database_path=destino, analytics_manifest_path=manifesto_analytics,
                     publication_id=publication_id, views=resultado["views"])
+
+    def operar_plataforma(self):
+        from .generate_raw import RawGenerationConfig
+        from .raw_snapshot_framework import novo_snapshot_id
+
+        acao = self.parametros["action"]
+        if acao in {"create", "create_dashboard"}:
+            config = RawGenerationConfig(**self._dados_config(self.parametros["config"]))
+            cenario = validar_id(config.scenario_id)
+            pasta = self.paths.raw / cenario
+            with self.fila.etapa(self.job_id, "check_scenario", raw_scenario_dir=pasta):
+                if pasta != self.catalogo.resolver_caminho(pasta):
+                    raise CatalogError(f"Diretório RAW redirecionado: {pasta}.")
+                if cenario in self.catalogo.cenarios() or any(pasta.glob(f"*/{RAW_MANIFEST_FILENAME}")):
+                    raise CatalogError(f"Cenário já existente: {cenario}. Selecione outro ID ou atualize o RAW.")
+            fonte = self._gerar_raw(config, novo_snapshot_id())
+        elif acao == "update_dashboard":
+            fonte = self._atualizar_raw(self._dados_config(self.parametros["config"]))
+        elif acao == "process":
+            fonte = self._snapshot_entrada()["manifest_path"]
+        else:
+            raise ValueError(f"Ação da plataforma desconhecida: {acao}.")
+        if acao != "create":
+            run_id = self._executar_etl(fonte)
+            self._publicar_etl(run_id)
 
     def importar(self):
         with self.fila.etapa(self.job_id, "import"):
@@ -196,4 +227,5 @@ def executar_operacao(fila, job):
         "run_pipeline": operacoes.pipeline,
         "build_analytics": operacoes.publicar,
         "import": operacoes.importar,
+        "operate_platform": operacoes.operar_plataforma,
     }[job["operation"]]()

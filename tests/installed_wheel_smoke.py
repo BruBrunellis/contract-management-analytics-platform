@@ -1,5 +1,6 @@
 """Smoke test executado em um ambiente que contém somente a wheel e suas dependências."""
 
+import json
 import os
 import subprocess
 import sys
@@ -82,6 +83,17 @@ def main():
             assert conexao.execute("SELECT publication_id FROM analytics_export_context").fetchone() == (
                 ativa["publication_id"],
             )
+        comando = Path(sys.executable).with_name(
+            "contract-platform.exe" if os.name == "nt" else "contract-platform",
+        )
+        consulta = subprocess.run(
+            [str(comando), "data", "list", "--scenario-id", "wheel-smoke"],
+            env=env | {"PYTHONUTF8": "1"}, cwd=cwd,
+            capture_output=True, text=True, encoding="utf-8", check=True, timeout=60,
+        )
+        (snapshot,) = json.loads(consulta.stdout)
+        assert snapshot["publication_id"] == ativa["publication_id"]
+        assert snapshot["seed"] == 42
 
 
 if __name__ == "__main__":

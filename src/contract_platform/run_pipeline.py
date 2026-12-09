@@ -111,7 +111,8 @@ def criar_parser():
 
 
 def main():
-    from .job_cli import executar_no_terminal, parametros_config
+    from .config import parametros_config
+    from .job_cli import executar_no_terminal
 
     parser = criar_parser()
     argumentos = parser.parse_args()
