@@ -1,0 +1,21 @@
+import { defineConfig } from '@playwright/test';
+
+const porta = 8812;
+const url = `http://127.0.0.1:${porta}`;
+const python = process.env.PORTAL_PYTHON ?? 'python';
+
+export default defineConfig({
+  testDir: './e2e',
+  timeout: 45_000,
+  use: {
+    baseURL: url,
+    locale: 'pt-BR',
+    viewport: { width: 1440, height: 900 },
+    launchOptions: { executablePath: process.env.PORTAL_BROWSER },
+  },
+  webServer: {
+    command: `"${python}" -X utf8 ../tests/portal_fixture.py ${porta}`,
+    url: `${url}/api/publications/active`,
+    timeout: 150_000,
+  },
+});

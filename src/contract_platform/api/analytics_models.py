@@ -32,6 +32,10 @@ class Filtros(Recorte):
     date_from: date | None = None
     date_to: date | None = None
     q: str | None = Field(default=None, min_length=1, max_length=120)
+    macro_group: Id | None = None
+    category_group: Id | None = None
+    category_family: Id | None = None
+    economic_group_key: Id | None = None
 
     @model_validator(mode="after")
     def validar_periodo(self):
