@@ -24,6 +24,7 @@ from ..job_cli import comando_executor
 from ..jobs import JobConflictError, JobQueue
 from ..operations import Operacoes
 from ..update_raw import RawUpdateConfig
+from .analytics import registrar_consultas
 from .models import (
     Atualizar,
     Cenario,
@@ -303,6 +304,7 @@ def criar_app(*, root=None, token=None, iniciar_executor=True):
         resposta.headers["Location"] = f"/api/jobs/{job_id}"
         return JobAceito(job_id=job_id, status=operacoes.job(job_id)["status"])
 
+    registrar_consultas(app, catalogo)
     return app
 
 

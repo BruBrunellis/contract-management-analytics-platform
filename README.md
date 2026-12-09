@@ -102,6 +102,65 @@ progresso em stderr e o resultado em JSON em stdout. Nas operações de
 escrita, `--idempotency-key` reaproveita uma submissão idêntica.
 Os exemplos por manifesto a seguir continuam disponíveis.
 
+### Usar a API local
+
+Inicie o servidor no endereço de loopback. O contrato OpenAPI fica em
+`/openapi.json` e a documentação interativa, em `/docs`.
+
+```powershell
+& $python -m contract_platform serve --port 8000
+```
+
+Consulte a publicação ativa uma vez e envie o ID em todas as consultas
+da mesma tela. Assim os resultados continuam no mesmo DuckDB durante uma
+promoção. O servidor abre as publicações em modo somente de leitura e
+usa o ID e os filtros como chave de cache. O resumo da carteira usa a data
+do snapshot e compara as duas janelas mais recentes de 12 meses.
+
+```powershell
+$base = 'http://127.0.0.1:8000'
+$publicacao = Invoke-RestMethod "$base/api/publications/active"
+$id = $publicacao.publication_id
+Invoke-RestMethod "$base/api/overview?publication_id=$id"
+Invoke-RestMethod "$base/api/contracts?publication_id=$id&limit=25&offset=0"
+```
+
+O catálogo oferece `GET /api/scenarios`, `/api/snapshots?scenario_id=...`
+e `/api/publications`. Os domínios paginados incluem `contracts`, `spending`,
+`suppliers`, `categories`, `renewals`, `financials`, `risks`, `quality` e
+`quality/exceptions`. Use os filtros disponíveis no domínio com
+`limit`, `offset`, `sort_by` e `direction`. Filtros de data usam limites
+inclusivos. Os valores monetários são strings decimais com duas casas,
+as datas usam ISO 8601 e valores ausentes são `null`. Erros usam o objeto
+`error`, com código, mensagem e campos quando aplicável.
+
+`POST /api/jobs` recebe o cabeçalho `X-Operation-Token`. Configure
+`CONTRACT_PLATFORM_API_TOKEN` antes de iniciar o servidor ou use o token
+gerado no terminal. Requisições com `Origin` precisam usar a origem do
+próprio servidor. A chave `Idempotency-Key` identifica uma submissão e
+permite repeti-la com o mesmo conteúdo.
+
+```powershell
+$token = Read-Host 'Token local de operação'
+$headers = @{
+    'X-Operation-Token' = $token
+    'Idempotency-Key' = [guid]::NewGuid().ToString()
+}
+$body = @{
+    operation = 'create_dashboard'
+    scenario_id = 'compras-api'
+    as_of_date = '2026-07-30'
+    company_count = 20
+    seed = 42
+} | ConvertTo-Json
+$job = Invoke-RestMethod "$base/api/jobs" -Method Post -Headers $headers -ContentType 'application/json' -Body $body
+Invoke-RestMethod "$base/api/jobs/$($job.job_id)"
+```
+
+A submissão retorna HTTP 202 e o endereço do job no cabeçalho `Location`.
+O executor usa a mesma fila da CLI. O status do job mostra etapas, erros
+e caminhos de evidências relativos à raiz de dados.
+
 ### Criar um cenário
 
 O exemplo usa 20 matrizes e uma seed fixa. Cada execução desse bloco escolhe
