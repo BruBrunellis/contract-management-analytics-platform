@@ -18,11 +18,12 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from ..analytics.publication import ler_manifesto_analytics
 from ..catalog import Catalog, CatalogError
 from ..config import DATA_DIR_ENV
+from ..etl_steps import ETAPAS
 from ..financial_horizon import HorizonteFinanceiro
 from ..generate_raw import RawGenerationConfig
 from ..job_cli import comando_executor
 from ..jobs import JobConflictError, JobQueue
-from ..operations import Operacoes
+from ..operations import Operacoes, diagnosticar
 from ..update_raw import RawUpdateConfig
 from .analytics import registrar_consultas
 from .category import registrar_categoria
@@ -30,6 +31,7 @@ from .models import (
     Atualizar,
     Cenario,
     Criar,
+    Diagnostico,
     Erro,
     ErroResposta,
     Etapas,
@@ -40,6 +42,8 @@ from .models import (
     JobDetalhe,
     JobResumo,
     PedidoJob,
+    PlanoEtapas,
+    PreviaEtapas,
     Processar,
     Publicacao,
     Snapshot,
@@ -279,6 +283,35 @@ def criar_app(*, root=None, token=None, iniciar_executor=True, portal_dir=None):
     @app.get("/api/jobs", response_model=list[JobResumo])
     def jobs():
         return operacoes.jobs()
+
+    @app.get("/api/operations/stages", response_model=list[str])
+    def etapas_disponiveis():
+        return list(ETAPAS)
+
+    @app.get("/api/operations/diagnostics", response_model=Diagnostico)
+    def diagnostico():
+        dados = diagnosticar(catalogo.paths.root)
+        ativa = dados.pop("active_publication")
+        executor = app.state.executor
+        if executor is None:
+            estado = "disabled"
+        else:
+            estado = "running" if executor.poll() is None else "stopped"
+        return Diagnostico(
+            **dados, active_publication=ativa if isinstance(ativa, str) else None,
+            catalog_error=isinstance(ativa, dict), worker=estado,
+        )
+
+    @app.post("/api/operations/stage-plan", response_model=PlanoEtapas)
+    def plano_etapas(pedido: PreviaEtapas):
+        try:
+            return operacoes.planejar_etapas(
+                pedido.scenario_id, pedido.snapshot_id, pedido.stages,
+                reusar_execucao=pedido.reuse_run_id,
+            )
+        except (OSError, ValueError) as erro:
+            mensagem = str(erro).replace(str(catalogo.paths.root), "<dados>")
+            raise falha_http(422, "operation_invalid", mensagem) from erro
 
     @app.get("/api/jobs/{job_id}", response_model=JobDetalhe, responses={404: {"model": ErroResposta}})
     def job(job_id: IdGlobal):

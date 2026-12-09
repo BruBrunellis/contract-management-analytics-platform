@@ -161,6 +161,14 @@ A submissão retorna HTTP 202 e o endereço do job no cabeçalho `Location`.
 O executor usa a mesma fila da CLI. O status do job mostra etapas, erros
 e caminhos de evidências relativos à raiz de dados.
 
+`GET /api/operations/stages` lista as etapas disponíveis.
+`POST /api/operations/stage-plan` recebe `scenario_id`, `snapshot_id`,
+`stages` e, opcionalmente, `reuse_run_id`. A prévia usa o mesmo token e
+origem de uma submissão, retorna dependências, ações e `fingerprint`, e
+pode ser vinculada ao job de etapas pelo campo `expected_plan`.
+`GET /api/operations/diagnostics` resume o estado do catálogo, do executor
+e das dependências do ambiente local.
+
 ### Abrir o portal de análise
 
 Com Node.js 22.12 ou posterior, instale e compile o portal a partir da raiz
