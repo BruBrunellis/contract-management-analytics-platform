@@ -98,7 +98,7 @@ export const COMMON_FILTERS = [
 export const CATEGORY_FILTERS = [...COMMON_FILTERS, 'window_months'] as const;
 export const SCOPE_FILTERS = COMMON_FILTERS.slice(0, 4);
 
-class ApiError extends Error {
+export class ApiError extends Error {
   readonly status: number;
   constructor(status: number, message: string) {
     super(message);
@@ -106,14 +106,18 @@ class ApiError extends Error {
   }
 }
 
-async function get<T>(url: string, signal: AbortSignal): Promise<T> {
-  const response = await fetch(url, { signal, headers: { Accept: 'application/json' } });
+export async function apiJson<T>(url: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers);
+  headers.set('Accept', 'application/json');
+  const response = await fetch(url, { ...init, headers });
   if (!response.ok) {
     const body = await response.json().catch(() => null);
-    throw new ApiError(response.status, body?.error?.message ?? 'A API não respondeu à consulta.');
+    throw new ApiError(response.status, body?.error?.message ?? 'A API não concluiu a requisição.');
   }
   return response.json() as Promise<T>;
 }
+
+const get = <T,>(url: string, signal: AbortSignal) => apiJson<T>(url, { signal });
 
 export function apiUrl(route: string, publication: string, filtros?: URLSearchParams, keys: readonly string[] = []) {
   const consulta = new URLSearchParams({ publication_id: publication });
