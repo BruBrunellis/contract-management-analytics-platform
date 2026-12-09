@@ -161,6 +161,40 @@ A submissão retorna HTTP 202 e o endereço do job no cabeçalho `Location`.
 O executor usa a mesma fila da CLI. O status do job mostra etapas, erros
 e caminhos de evidências relativos à raiz de dados.
 
+### Abrir o portal de análise
+
+Com Node.js 22.12 ou posterior, instale e compile o portal a partir da raiz
+do checkout. Sirva o build na mesma origem da API em loopback.
+
+```powershell
+npm --prefix portal ci
+npm --prefix portal run build
+& $python -m contract_platform serve --port 8000 --portal-dir portal/dist
+```
+
+Abra a [Visão de Categoria local](http://127.0.0.1:8000/categorias).
+O portal fixa a publicação na URL e preserva os filtros ao navegar.
+A publicação selecionada, o cenário e a data do snapshot aparecem no
+cabeçalho. A posição acumulada e o valor por escopo seguem a data de corte.
+Os cards anuais, o spending mensal e o ranking de fornecedores seguem o ano
+selecionado. A comparação móvel usa a data do snapshot como fim da janela.
+
+Os gráficos usam Chart.js com os controladores de linha e barra, tooltips
+e botões de série. Cada gráfico oferece uma tabela de dados acessível por
+teclado. O código dos gráficos é carregado com a rota de categoria.
+No build verificado, o trecho da rota de categoria ocupou cerca de 67 kB
+compactados com gzip, além dos cerca de 92 kB compartilhados pelo portal.
+
+Em desenvolvimento, `npm --prefix portal run dev` roda o Vite em
+`http://127.0.0.1:5173` e encaminha `/api` para a API local em
+`http://127.0.0.1:8000`. Defina `PORTAL_API_URL` se usar outra porta na API.
+
+Para os testes de navegador, compile o portal, instale o Chromium do
+Playwright ou indique um Chrome local em `PORTAL_BROWSER`, e execute
+`npm --prefix portal run test:e2e`. `PORTAL_PYTHON` permite apontar para o
+interpretador do ambiente do projeto. Os testes criam publicações de
+referência em um diretório temporário e iniciam a API local.
+
 ### Criar um cenário
 
 O exemplo usa 20 matrizes e uma seed fixa. Cada execução desse bloco escolhe

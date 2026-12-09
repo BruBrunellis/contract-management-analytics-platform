@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 from datetime import date
+from pathlib import Path
 from time import sleep
 
 from .config import DATA_DIR_ENV, today
@@ -69,6 +70,7 @@ def criar_parser():
     grupos.add_parser("doctor", help="Diagnostica o ambiente de operação.")
     servidor = grupos.add_parser("serve", help="Inicia a API local.")
     servidor.add_argument("--port", type=int, default=8000)
+    servidor.add_argument("--portal-dir", type=Path, help="Diretório do portal compilado.")
     importar = grupos.add_parser("import", help="Registra os manifestos existentes no catálogo.")
     argumentos_de_submissao(importar)
 
@@ -151,7 +153,7 @@ def main():
         if argumentos.grupo == "serve":
             from .api.app import servir
 
-            servir(argumentos.port)
+            servir(argumentos.port, argumentos.portal_dir)
             return
         if argumentos.grupo == "doctor":
             resultado = diagnosticar()

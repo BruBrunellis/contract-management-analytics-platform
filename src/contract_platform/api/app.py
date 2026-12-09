@@ -45,6 +45,7 @@ from .models import (
     Snapshot,
     falha_http,
 )
+from .portal import registrar_portal
 
 TOKEN_ENV = "CONTRACT_PLATFORM_API_TOKEN"
 HOSTS_LOCAIS = frozenset({"127.0.0.1", "::1", "localhost"})
@@ -172,7 +173,7 @@ def _submeter(operacoes, pedido, chave):
     raise ValueError("Operação desconhecida.")
 
 
-def criar_app(*, root=None, token=None, iniciar_executor=True):
+def criar_app(*, root=None, token=None, iniciar_executor=True, portal_dir=None):
     """Cria uma aplicação local com catálogo isolável para testes."""
     catalogo = Catalog(root)
     operacoes = Operacoes(JobQueue(catalogo))
@@ -307,10 +308,12 @@ def criar_app(*, root=None, token=None, iniciar_executor=True):
 
     registrar_consultas(app, catalogo)
     registrar_categoria(app, catalogo)
+    if portal_dir is not None:
+        registrar_portal(app, portal_dir)
     return app
 
 
-def servir(porta):
+def servir(porta, portal_dir=None):
     import uvicorn
 
     if not 1 <= porta <= 65535:
@@ -319,4 +322,4 @@ def servir(porta):
     if token is None:
         token = secrets.token_urlsafe(32)
         print(f"Token local de operação: {token}", flush=True)
-    uvicorn.run(criar_app(token=token), host="127.0.0.1", port=porta, proxy_headers=False)
+    uvicorn.run(criar_app(token=token, portal_dir=portal_dir), host="127.0.0.1", port=porta, proxy_headers=False)
