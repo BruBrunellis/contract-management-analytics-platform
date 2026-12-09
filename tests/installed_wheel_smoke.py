@@ -2,15 +2,21 @@
 
 import json
 import os
+import socket
 import subprocess
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import Thread
+from time import monotonic, sleep
+from urllib.request import ProxyHandler, build_opener
 
 import duckdb
+import uvicorn
 
 import contract_platform
 from contract_platform.analytics.resources import KPI_DIR
+from contract_platform.api.app import criar_app
 from contract_platform.catalog import Catalog
 from contract_platform.config import DATA_DIR_ENV
 from contract_platform.jobs import JobQueue
@@ -29,6 +35,30 @@ def executar_modulo(modulo, argumentos, prefixo, cwd, env):
         if linha.startswith(prefixo):
             return Path(linha.removeprefix(prefixo))
     raise RuntimeError(f"{modulo} não publicou um caminho com o prefixo {prefixo!r}.")
+
+
+def consultar_api(data_root, publication_id):
+    app = criar_app(root=data_root, token="smoke-local", iniciar_executor=False)
+    servidor = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", proxy_headers=False, log_level="warning"))
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        porta = listener.getsockname()[1]
+        thread = Thread(target=servidor.run, kwargs={"sockets": [listener]}, daemon=True)
+        thread.start()
+        try:
+            limite = monotonic() + 15
+            while not servidor.started and thread.is_alive() and monotonic() < limite:
+                sleep(0.05)
+            assert servidor.started
+            url = f"http://127.0.0.1:{porta}/api/overview?publication_id={publication_id}"
+            with build_opener(ProxyHandler({})).open(url, timeout=15) as resposta:
+                resumo = json.load(resposta)
+            assert resumo["publication_id"] == publication_id
+            assert resumo["contract_count"] > 0
+        finally:
+            servidor.should_exit = True
+            thread.join(timeout=15)
+    assert not thread.is_alive()
 
 
 def main():
@@ -94,6 +124,7 @@ def main():
         (snapshot,) = json.loads(consulta.stdout)
         assert snapshot["publication_id"] == ativa["publication_id"]
         assert snapshot["seed"] == 42
+        consultar_api(data_root, ativa["publication_id"])
 
 
 if __name__ == "__main__":

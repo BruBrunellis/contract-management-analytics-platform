@@ -10,11 +10,14 @@ readme = "README.md"
 requires-python = ">=3.12,<3.16"
 dependencies = [
     "duckdb>=2.0.1",
+    "fastapi>=0.165.2",
     "numpy>=2.5.5",
     "pandas>=3.1.2",
     "pyarrow>=26.0.1",
+    "pydantic>=2.14.4",
     "python-dateutil>=4.0.0",
     "tzdata",
+    "uvicorn>=0.56.0",
 ]
 
 [project.scripts]
@@ -22,6 +25,7 @@ contract-platform = "contract_platform.cli:main"
 
 [dependency-groups]
 dev = [
+    "httpx2>=2.18.1",
     "pytest>=9.2.0",
     "ruff>=0.17.6",
 ]

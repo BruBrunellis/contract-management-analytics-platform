@@ -67,6 +67,8 @@ def criar_parser():
     grupos = parser.add_subparsers(dest="grupo", required=True)
     grupos.add_parser("menu", help="Abre o menu interativo.")
     grupos.add_parser("doctor", help="Diagnostica o ambiente de operação.")
+    servidor = grupos.add_parser("serve", help="Inicia a API local.")
+    servidor.add_argument("--port", type=int, default=8000)
     importar = grupos.add_parser("import", help="Registra os manifestos existentes no catálogo.")
     argumentos_de_submissao(importar)
 
@@ -146,6 +148,11 @@ def main():
     parser = criar_parser()
     argumentos = parser.parse_args()
     try:
+        if argumentos.grupo == "serve":
+            from .api.app import servir
+
+            servir(argumentos.port)
+            return
         if argumentos.grupo == "doctor":
             resultado = diagnosticar()
         else:
