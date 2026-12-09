@@ -71,6 +71,22 @@ def _restricoes(dominio, filtros):
                 raise ValueError(f"O filtro {campo} não se aplica a este domínio.")
             condicoes.append(f"{campo} = ?")
             valores.append(valor)
+    escopo = {"category_macro_group": filtros.macro_group, "category_group": filtros.category_group,
+              "category_family": filtros.category_family}
+    escopo = {campo: valor for campo, valor in escopo.items() if valor is not None}
+    if escopo:
+        if "category_key" not in dominio.campos:
+            raise ValueError("O filtro de escopo não se aplica a este domínio.")
+        selecao = " AND ".join(f"d.{campo} = ?" for campo in escopo)
+        condicoes.append(f"""EXISTS (SELECT 1 FROM src_dim_category d
+                          WHERE d.category_key = origem.category_key AND {selecao})""")
+        valores.extend(escopo.values())
+    if filtros.economic_group_key is not None:
+        if "supplier_key" not in dominio.campos:
+            raise ValueError("O filtro de grupo econômico não se aplica a este domínio.")
+        condicoes.append("""EXISTS (SELECT 1 FROM vw_suppliers s
+                            WHERE s.supplier_key = origem.supplier_key AND s.economic_group_key = ?)""")
+        valores.append(filtros.economic_group_key)
     for campo, operador in (("date_from", ">="), ("date_to", "<=")):
         valor = getattr(filtros, campo)
         if valor is not None:
@@ -108,7 +124,7 @@ class Consultas:
             *(f"{desempate} ASC NULLS LAST" for desempate in dominio.ordem if desempate != campo),
         ])
         where, valores = _restricoes(dominio, filtros)
-        relacao = dominio.view + where
+        relacao = f"{dominio.view} AS origem" + where
         colunas = ", ".join(dominio.campos)
         with self.catalogo.conectar_publicacao(filtros.publication_id) as conexao:
             total = conexao.execute(f"SELECT count(*) FROM {relacao}", valores).fetchone()[0]

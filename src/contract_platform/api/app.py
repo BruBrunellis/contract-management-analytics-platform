@@ -25,6 +25,7 @@ from ..jobs import JobConflictError, JobQueue
 from ..operations import Operacoes
 from ..update_raw import RawUpdateConfig
 from .analytics import registrar_consultas
+from .category import registrar_categoria
 from .models import (
     Atualizar,
     Cenario,
@@ -305,6 +306,7 @@ def criar_app(*, root=None, token=None, iniciar_executor=True):
         return JobAceito(job_id=job_id, status=operacoes.job(job_id)["status"])
 
     registrar_consultas(app, catalogo)
+    registrar_categoria(app, catalogo)
     return app
 
 
