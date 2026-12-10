@@ -60,6 +60,13 @@ export interface TopSupplier {
   active_dependency_ratio: number | null;
 }
 
+export type ScopeLevel = 'category_macro_group' | 'category_group' | 'category_family' | 'category_name';
+
+export interface AnnualTreemap {
+  level: ScopeLevel;
+  items: { name: string; contracted_value: Money }[];
+}
+
 export interface Dashboard {
   publication_id: string;
   as_of_date: string;
@@ -85,18 +92,23 @@ export interface Dashboard {
   spending_total: Money;
   action_count: number;
   monthly_spending: { month: string; amount: Money }[];
-  scope_level: 'category_macro_group' | 'category_group' | 'category_family' | 'category_name';
+  scope_level: ScopeLevel;
   scopes: (Position & { name: string })[];
+  annual_treemap: AnnualTreemap;
   top_contracts: TopContract[];
   top_suppliers: TopSupplier[];
 }
 
-export const COMMON_FILTERS = [
+export const LEGACY_SCOPE_FILTERS = [
   'macro_group', 'category_group', 'category_family', 'category_key',
+] as const;
+export const CATEGORY_SELECTION_FILTERS = ['category_groups', 'category_families', 'category_keys'] as const;
+export const SCOPE_FILTERS = [...LEGACY_SCOPE_FILTERS, ...CATEGORY_SELECTION_FILTERS] as const;
+export const COMMON_FILTERS = [
+  ...SCOPE_FILTERS,
   'supplier_key', 'economic_group_key', 'year', 'cutoff_date',
 ] as const;
 export const CATEGORY_FILTERS = [...COMMON_FILTERS, 'window_months'] as const;
-export const SCOPE_FILTERS = COMMON_FILTERS.slice(0, 4);
 
 export class ApiError extends Error {
   readonly status: number;
@@ -121,10 +133,14 @@ const get = <T,>(url: string, signal: AbortSignal) => apiJson<T>(url, { signal }
 
 export function apiUrl(route: string, publication: string, filtros?: URLSearchParams, keys: readonly string[] = []) {
   const consulta = new URLSearchParams({ publication_id: publication });
-  keys.forEach((key) => {
-    const value = filtros?.get(key);
-    if (value) consulta.set(key, value);
-  });
+  if (filtros) {
+    for (const key of new Set(keys)) {
+      const values = CATEGORY_SELECTION_FILTERS.some(campo => campo === key) ? filtros.getAll(key) : [filtros.get(key)];
+      for (const value of values) {
+        if (value) consulta.append(key, value);
+      }
+    }
+  }
   return `/api/${route}?${consulta}`;
 }
 

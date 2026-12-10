@@ -49,6 +49,21 @@ de KPI continuam disponíveis com seus contratos existentes.
 representa uma seleção vazia. Os fatos são selecionados pelas chaves do
 contrato. Para solicitar uma categoria por vez, passe sua chave na lista.
 
+Na API da Visão de Categoria e nas listagens com categorias, `macro_group`
+delimita o escopo. Repita `category_groups` para selecionar caminhos
+`macrogrupo/grupo`, `category_families` para caminhos
+`macrogrupo/grupo/família` e `category_keys` para chaves individuais.
+A união dessas seleções é resolvida na dimensão da publicação. Os parâmetros
+singulares `category_group`, `category_family` e `category_key` continuam
+aceitos e se aplicam como interseção.
+
+A Visão de Categoria retorna `annual_treemap` com o nível de agrupamento e
+o contratado no ano por item. A distribuição usa os mesmos eventos de
+contratação da métrica anual e o mesmo recorte de fornecedor e categorias.
+O mosaico abre por categoria. O filtro de macrogrupo ou de grupo permite
+exibir, respectivamente, grupos ou famílias do recorte. A tabela do mosaico
+mantém os valores integrais, inclusive os itens sem área positiva.
+
 | Macro | Parâmetros além dos filtros de chaves | Saída |
 |---|---|---|
 | `metric_contract_position` | `p_cutoff` com uma data inclusiva | Uma posição acumulada com valor original, aditamentos, contratado, pago e saldo. |
@@ -71,6 +86,20 @@ SELECT * FROM metric_contract_annual_flow([2025, 2026], p_categories := ['CAT-01
 SELECT * FROM metric_contract_position(DATE '2026-07-31');
 SELECT * FROM metric_contract_rolling(6, p_categories := ['CAT-01']);
 ```
+
+### Contratos e Renovações no portal
+
+- `/api/contracts/summary` usa `cutoff_date` para a posição acumulada,
+  ano ou `date_from` e `date_to` inclusivos para os fluxos e
+  `window_months` para comparar janelas encerradas na data do snapshot.
+- `/api/contracts/worklist` pagina contratos por `section`. A carteira usa
+  a data de início da vigência no recorte temporal. Atenção e risco de aporte
+  usam a data do snapshot. A lista de encerramentos usa a data da avaliação
+  de risco e o motivo de encerramento registrado na dimensão.
+- `/api/contracts/renewals` pagina eventos pelo início da vigência. O
+  detalhe `/api/contracts/{contract_key}` e o histórico
+  `/api/contracts/{contract_key}/events` são fixados na publicação e o
+  histórico completo tem uma linha por evento.
 
 ### Financeiro e risco
 

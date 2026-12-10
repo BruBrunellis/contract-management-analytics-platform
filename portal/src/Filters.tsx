@@ -1,8 +1,10 @@
 import { Building2, CalendarDays, FolderTree, SlidersHorizontal } from 'lucide-react';
-import { apiUrl, CATEGORY_FILTERS, nomeEscopo, SCOPE_FILTERS, useCollection } from './api';
+import type { ReactNode } from 'react';
+import { apiUrl, CATEGORY_FILTERS, LEGACY_SCOPE_FILTERS, nomeEscopo, SCOPE_FILTERS, useCollection } from './api';
 import type { Category, Publication, Supplier } from './api';
+import { CategoryFilters } from './CategoryFilters';
 
-export type AlterarFiltros = (alteracoes: Record<string, string | null>) => void;
+export type AlterarFiltros = (alteracoes: Record<string, string | readonly string[] | null>) => void;
 const labels = ['Macrogrupo', 'Grupo', 'Família', 'Categoria'];
 const categoryFields = ['category_macro_group', 'category_group', 'category_family', 'category_name'] as const;
 
@@ -13,7 +15,7 @@ function escopos(categorias: Category[]) {
     categoryFields.forEach((campo, nivel) => {
       const nome = categoria[campo];
       if (!nome) return;
-      const chave = SCOPE_FILTERS[nivel];
+      const chave = LEGACY_SCOPE_FILTERS[nivel];
       filtros[chave] = nivel === 3 ? categoria.category_key : nome;
       const value = new URLSearchParams(filtros).toString();
       mapa.set(value, { label: labels[nivel], title: Object.values(filtros).slice(0, -1).concat(nome).map(nomeEscopo).join(' / '),
@@ -33,19 +35,24 @@ interface Campos {
 }
 
 export function Filters({ publication, filtros, alterar, anos,
-  campos = { escopo: true, fornecedor: true, ano: true, corte: true } }: {
+  campos = { escopo: true, fornecedor: true, ano: true, corte: true }, categoriasMultiplas = true,
+  limpar = CATEGORY_FILTERS, children }: {
   publication: Publication;
   filtros: URLSearchParams;
   alterar: AlterarFiltros;
   anos?: number[];
   campos?: Campos;
+  categoriasMultiplas?: boolean;
+  limpar?: readonly string[];
+  children?: ReactNode;
 }) {
   const id = publication.publication_id;
   const categorias = useCollection<Category>(campos.escopo ? apiUrl('categories', id) : null);
   const fornecedores = useCollection<Supplier>(campos.fornecedor ? apiUrl('suppliers', id) : null);
-  const opcoes = escopos(categorias.estado.status === 'ready' ? categorias.estado.data : []);
+  const listaCategorias = categorias.estado.status === 'ready' ? categorias.estado.data : [];
+  const opcoes = escopos(categoriasMultiplas ? [] : listaCategorias);
   const escolhido = new URLSearchParams();
-  for (const campo of SCOPE_FILTERS) {
+  for (const campo of LEGACY_SCOPE_FILTERS) {
     const valor = filtros.get(campo);
     if (valor) escolhido.set(campo, valor);
   }
@@ -59,7 +66,7 @@ export function Filters({ publication, filtros, alterar, anos,
   const anoSelecionado = filtros.get('year') ?? String(anoReferencia);
   const anosDisponiveis = String(anoSelecionado) === String(anoReferencia)
     ? (anos ?? [anoReferencia]) : Array.from(new Set([Number(anoSelecionado), ...(anos ?? [anoReferencia])]));
-  const temFiltros = CATEGORY_FILTERS.some((key) => filtros.has(key));
+  const temFiltros = limpar.some((key) => filtros.has(key));
   const erro = [categorias, fornecedores].find(({ estado }) => estado.status === 'error');
 
   return (
@@ -67,12 +74,15 @@ export function Filters({ publication, filtros, alterar, anos,
       <div className="filter-heading">
         <h2 id="filters-title"><SlidersHorizontal size={17} /> Filtros</h2>
         <button className="text-button" type="button" disabled={!temFiltros}
-          onClick={() => alterar(Object.fromEntries(CATEGORY_FILTERS.map((campo) => [campo, null])))}>
+          onClick={() => alterar(Object.fromEntries(limpar.map((campo) => [campo, null])))}>
           Limpar filtros
         </button>
       </div>
-      <div className="filter-fields">
-        {campos.escopo && <label>
+      <div className={`filter-fields${campos.escopo && categoriasMultiplas ? ' with-category-selection' : ''}`}>
+        {campos.escopo && (categoriasMultiplas
+          ? <CategoryFilters categorias={listaCategorias} filtros={filtros} alterar={alterar}
+            estado={categorias.estado.status} />
+          : <label>
           <span><FolderTree size={14} /> Escopo</span>
           <select value={escolhido.toString()} onChange={(evento) => alterar({
             ...Object.fromEntries(SCOPE_FILTERS.map((campo) => [campo, null])),
@@ -88,7 +98,7 @@ export function Filters({ publication, filtros, alterar, anos,
               ))}
             </optgroup>)}
           </select>
-        </label>}
+        </label>)}
         {campos.fornecedor && <label>
           <span><Building2 size={14} /> Fornecedor ou grupo</span>
           <select value={fornecedorAtivo} onChange={(evento) => {
@@ -124,11 +134,12 @@ export function Filters({ publication, filtros, alterar, anos,
             }}
             onKeyDown={(evento) => { if (evento.key === 'Enter') evento.currentTarget.blur(); }} />}
         </label>}
-        {campos.corte && <label>
+        {campos.corte && <label className="filter-cutoff">
           <span><CalendarDays size={14} /> Data de corte da carteira</span>
           <input type="date" max={publication.as_of_date} value={filtros.get('cutoff_date') ?? publication.as_of_date}
             onChange={(evento) => alterar({ cutoff_date: evento.target.value || null })} />
         </label>}
+        {children}
       </div>
       {erro && <p className="filter-error" role="status">Não foi possível carregar as opções de filtro.{' '}
         <button type="button" className="text-button" onClick={() => erro.repetir()}>Tentar novamente</button>

@@ -6,36 +6,22 @@ from functools import lru_cache
 from typing import Annotated, Literal
 
 from fastapi import Query
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field
 
 from .analytics import _consultar, _linha
-from .analytics_models import Dinheiro, Recorte
+from .analytics_models import Dinheiro, Janela, MesesJanela, Posicao, RecorteCategorias
+from .category_filters import chaves_fornecedor, predicados_categoria
+from .contracts import EM_ATENCAO
 from .models import ErroResposta, Id, IdGlobal
 
 Escopo = Literal["category_macro_group", "category_group", "category_family", "category_name"]
 
 
-class FiltrosCategoria(Recorte):
-    macro_group: Id | None = None
-    category_group: Id | None = None
-    category_family: Id | None = None
+class FiltrosCategoria(RecorteCategorias):
     economic_group_key: Id | None = None
     cutoff_date: date | None = None
     year: int | None = Field(default=None, ge=1, le=9999)
-    window_months: int = 12
-
-    @field_validator("window_months")
-    @classmethod
-    def validar_janela(cls, meses):
-        if meses not in {6, 12, 24, 36, 48}:
-            raise ValueError("A janela deve ter 6, 12, 24, 36 ou 48 meses.")
-        return meses
-
-
-class Posicao(BaseModel):
-    contracted_value: Dinheiro | None
-    paid_value: Dinheiro | None
-    balance_value: Dinheiro | None
+    window_months: MesesJanela = 12
 
 
 class Ano(BaseModel):
@@ -45,16 +31,6 @@ class Ano(BaseModel):
     additional_value: Dinheiro | None
 
 
-class Janela(BaseModel):
-    current_start: date
-    current_end: date
-    previous_start: date
-    previous_end: date
-    current_contracted_value: Dinheiro | None
-    previous_contracted_value: Dinheiro | None
-    growth_ratio: float | None
-
-
 class MesSpending(BaseModel):
     month: date
     amount: Dinheiro | None
@@ -62,6 +38,16 @@ class MesSpending(BaseModel):
 
 class GrupoCategoria(Posicao):
     name: str
+
+
+class ValorAnualCategoria(BaseModel):
+    name: str
+    contracted_value: Dinheiro | None
+
+
+class MosaicoAnual(BaseModel):
+    level: Escopo
+    items: list[ValorAnualCategoria]
 
 
 class ContratoPrincipal(BaseModel):
@@ -98,6 +84,7 @@ class VisaoCategoria(BaseModel):
     monthly_spending: list[MesSpending]
     scope_level: Escopo
     scopes: list[GrupoCategoria]
+    annual_treemap: MosaicoAnual
     top_contracts: list[ContratoPrincipal]
     top_suppliers: list[FornecedorPrincipal]
 
@@ -109,9 +96,9 @@ def _linhas(conexao, sql, parametros=()):
 
 
 def _escopo(filtros):
-    if filtros.category_family or filtros.category_key:
+    if filtros.category_family or filtros.category_key or filtros.category_families or filtros.category_keys:
         return "category_name"
-    if filtros.category_group:
+    if filtros.category_group or filtros.category_groups:
         return "category_family"
     if filtros.macro_group:
         return "category_group"
@@ -119,24 +106,15 @@ def _escopo(filtros):
 
 
 def _dimensoes(conexao, filtros, nivel):
-    condicoes = {"category_macro_group": filtros.macro_group, "category_group": filtros.category_group,
-                 "category_family": filtros.category_family, "category_key": filtros.category_key}
-    ativos = {campo: valor for campo, valor in condicoes.items() if valor is not None}
-    restricao = " WHERE " + " AND ".join(f"{campo} = ?" for campo in ativos) if ativos else ""
+    condicoes, valores = predicados_categoria(filtros)
+    restricao = " WHERE " + " AND ".join(condicoes) if condicoes else ""
     grupos = conexao.execute(
         f"""SELECT coalesce({nivel}, 'Sem classificação') AS name, list(category_key ORDER BY category_key)
             FROM src_dim_category{restricao} GROUP BY name ORDER BY name""",
-        list(ativos.values()),
+        valores,
     ).fetchall()
-    categorias = [chave for _, chaves in grupos for chave in chaves] if ativos else None
-    fornecedores = None
-    if filtros.supplier_key or filtros.economic_group_key:
-        fornecedores = [chave for chave, in conexao.execute(
-            """SELECT supplier_key FROM vw_suppliers
-               WHERE (?::VARCHAR IS NULL OR supplier_key = ?)
-                 AND (?::VARCHAR IS NULL OR economic_group_key = ?) ORDER BY supplier_key""",
-            [filtros.supplier_key, filtros.supplier_key, filtros.economic_group_key, filtros.economic_group_key],
-        ).fetchall()]
+    categorias = [chave for _, chaves in grupos for chave in chaves] if condicoes else None
+    fornecedores = chaves_fornecedor(conexao, filtros.supplier_key, filtros.economic_group_key)
     return fornecedores, categorias, grupos
 
 
@@ -147,6 +125,26 @@ def _posicao(conexao, corte, fornecedores, categorias):
            FROM metric_contract_position(?::DATE, ?::VARCHAR[], ?::VARCHAR[])""",
         [corte, fornecedores, categorias],
     )
+
+
+def _mosaico_anual(conexao, nivel, fornecedores, categorias, ano):
+    identidade = {
+        "category_group": "d.category_macro_group",
+        "category_family": "d.category_macro_group, d.category_group",
+        "category_name": "d.category_key",
+    }[nivel]
+    itens = _linhas(
+        conexao,
+        f"""SELECT coalesce(d.{nivel}, 'Sem classificação') AS name,
+                   sum(e.event_value) AS contracted_value
+            FROM _metric_events(?::VARCHAR[], ?::VARCHAR[]) e
+            JOIN src_dim_category d USING (category_key)
+            WHERE e.event_kind <> 'payment' AND year(e.event_date) = ?
+            GROUP BY {identidade}, d.{nivel}
+            ORDER BY contracted_value DESC NULLS LAST, name, {identidade}""",
+        [fornecedores, categorias, ano],
+    )
+    return MosaicoAnual(level=nivel, items=itens)
 
 
 def _principais_contratos(conexao, fornecedores, categorias):
@@ -192,6 +190,7 @@ def _calcular(catalogo, filtros):
         anos = {ano, referencia.year}
         anos.update(row[0] for row in conexao.execute("SELECT fiscal_year FROM _metric_years(NULL)").fetchall())
         nivel = _escopo(filtros)
+        nivel_mosaico = "category_name" if nivel == "category_macro_group" else nivel
         fornecedores, categorias, grupos = _dimensoes(conexao, filtros, nivel)
         selecionados = [fornecedores, categorias]
         posicao = _posicao(conexao, corte, *selecionados)
@@ -226,20 +225,22 @@ def _calcular(catalogo, filtros):
             [inicio, fim, *selecionados, inicio, fim],
         )
         atencao, = conexao.execute(
-            """SELECT count(*) FROM metric_contract_expiry(?::VARCHAR[], ?::VARCHAR[])
-               WHERE expiry_status IN ('expired', 'expires_in_30_days', 'expires_in_60_days', 'expires_in_90_days')""",
+            f"""SELECT count(*) FROM metric_contract_expiry(?::VARCHAR[], ?::VARCHAR[])
+                WHERE {EM_ATENCAO}""",
             selecionados,
         ).fetchone()
         escopos = [dict(name=nome, **_posicao(conexao, corte, fornecedores, chaves)) for nome, chaves in grupos]
         escopos.sort(key=lambda grupo: (grupo["contracted_value"] is None,
                                         -(grupo["contracted_value"] or Decimal(0)), grupo["name"]))
+        mosaico = _mosaico_anual(conexao, nivel_mosaico, *selecionados, ano)
         contratos = _principais_contratos(conexao, *selecionados)
         ranking = _principais_fornecedores(conexao, inicio, fim, *selecionados)
     return VisaoCategoria(
         publication_id=filtros.publication_id, as_of_date=referencia, cutoff_date=corte, year=ano,
         years=sorted(anos, reverse=True), position=posicao, annual=anual, comparison=comparacao,
         spending_total=total, action_count=atencao, monthly_spending=meses,
-        scope_level=nivel, scopes=escopos, top_contracts=contratos, top_suppliers=ranking,
+        scope_level=nivel, scopes=escopos, annual_treemap=mosaico,
+        top_contracts=contratos, top_suppliers=ranking,
     )
 
 

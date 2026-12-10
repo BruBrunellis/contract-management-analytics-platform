@@ -15,8 +15,12 @@ async function fill(locator: Locator, value: string) {
 
 async function activate(control: Locator) {
   await expect(control).toBeVisible();
-  await expect(control).toBeEnabled();
-  await control.evaluate(element => (element as HTMLElement).click());
+  // O catálogo pode voltar ao estado de carregamento enquanto o job anterior é atualizado.
+  await expect.poll(() => control.evaluateAll(elements => {
+    if (elements.length !== 1 || elements[0].matches(':disabled')) return false;
+    (elements[0] as HTMLElement).click();
+    return true;
+  })).toBe(true);
 }
 
 async function openResult(page: Page) {

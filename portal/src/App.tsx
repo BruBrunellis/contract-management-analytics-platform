@@ -1,11 +1,14 @@
 import {
-  CalendarDays, ChevronDown, Database, FileText, LayoutDashboard, Menu, ShieldCheck,
-  UsersRound, WalletCards, X,
+  CalendarDays, ChevronDown, Database, DollarSign, FileText, LayoutDashboard, Menu, ShieldCheck,
+  UsersRound, X,
 } from 'lucide-react';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Dominio } from './Domains';
+import { ContractDetail } from './ContractDetail';
+import { Contracts } from './Contracts';
 import { Execucoes } from './Execucoes';
+import type { AlterarFiltros } from './Filters';
 import { Mensagem } from './Status';
 import { calendar, useQuery } from './api';
 import type { Publication } from './api';
@@ -15,7 +18,7 @@ const CategoryDashboard = lazy(() => import('./CategoryDashboard'));
 const navegacao = [
   { path: '/categorias', label: 'Visão de Categoria', icon: LayoutDashboard },
   { path: '/contratos', label: 'Contratos', icon: FileText },
-  { path: '/spending', label: 'Spending', icon: WalletCards },
+  { path: '/spending', label: 'Spending', icon: DollarSign },
   { path: '/fornecedores', label: 'Fornecedores', icon: UsersRound },
   { path: '/qualidade', label: 'Qualidade', icon: ShieldCheck },
   { path: '/dados-e-execucoes', label: 'Dados e execuções', icon: Database },
@@ -23,10 +26,7 @@ const navegacao = [
 
 function Navegacao({ search, fechar }: { search: string; fechar?: () => void }) {
   return <>
-    <div className="brand">
-      <span className="brand-mark"><LayoutDashboard size={21} /></span>
-      <span><strong>Contratos</strong><small>Inteligência analítica</small></span>
-    </div>
+    <div className="brand">Contratos</div>
     <nav aria-label="Navegação principal">
       {navegacao.map(({ path, label, icon: Icon }) => (
         <NavLink key={path} to={{ pathname: path, search }} onClick={fechar}>
@@ -73,16 +73,18 @@ export function App() {
     document.title = atual ? `${atual.label} · Inteligência de Contratos` : 'Inteligência de Contratos';
   }, [localizacao.pathname]);
 
-  function alterar(alteracoes: Record<string, string | null>) {
+  const alterar: AlterarFiltros = (alteracoes) => {
     definirFiltros((anteriores) => {
       const parametros = new URLSearchParams(anteriores);
       for (const [campo, valor] of Object.entries(alteracoes)) {
-        if (valor) parametros.set(campo, valor);
-        else parametros.delete(campo);
+        parametros.delete(campo);
+        for (const item of typeof valor === 'string' ? [valor] : valor ?? []) {
+          if (item) parametros.append(campo, item);
+        }
       }
       return parametros;
     });
-  }
+  };
 
   function selecionar(publication_id: string) {
     const pub = publicacoes.find((item) => item.publication_id === publication_id);
@@ -121,8 +123,11 @@ export function App() {
     </dialog>
     <div className="work-area">
       <header className="workspace-header">
-        <button type="button" className="icon-button mobile-trigger" aria-label="Abrir navegação"
-          onClick={() => dialog.current?.showModal()}><Menu size={24} /></button>
+        <div className="mobile-heading">
+          <button type="button" className="icon-button" aria-label="Abrir navegação"
+            onClick={() => dialog.current?.showModal()}><Menu size={24} /></button>
+          <div className="brand">Contratos</div>
+        </div>
         <div className="header-context">
           {selecionada && <>
             <div className="context-date"><CalendarDays size={18} /><div><small>Data do snapshot</small>
@@ -160,7 +165,11 @@ export function App() {
             <Route path="/dados-e-execucoes" element={<Execucoes activePublication={ativa}
               token={operationToken} setToken={setOperationToken} refreshPublications={repetir}
               openPublication={abrirPublicacao} />} />
-            {(['contratos', 'spending', 'fornecedores', 'qualidade'] as const).map((dominio) => (
+            <Route path="/contratos" element={selecionada
+              ? <Contracts publication={selecionada} filtros={filtros} alterar={alterar} /> : mensagem} />
+            <Route path="/contratos/:contractKey" element={selecionada
+              ? <ContractDetail publication={selecionada} filtros={filtros} /> : mensagem} />
+            {(['spending', 'fornecedores', 'qualidade'] as const).map((dominio) => (
               <Route key={dominio} path={`/${dominio}`} element={selecionada
                 ? <Dominio key={dominio} dominio={dominio} publication={selecionada} filtros={filtros} alterar={alterar} />
                 : mensagem} />
