@@ -1,6 +1,6 @@
 import { ArrowDownRight, ArrowUpRight, ChartNoAxesCombined } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { AnnualTreemap } from './AnnualTreemap';
+import { Treemap } from './Treemap';
 import { Chart } from './Chart';
 import { Filters } from './Filters';
 import type { AlterarFiltros } from './Filters';
@@ -190,8 +190,9 @@ export default function CategoryDashboard({ publication, filtros, alterar }: {
             ]} />
         </section>
       </div>
-      <AnnualTreemap dados={dados.annual_treemap} nivel={escopos[dados.annual_treemap.level]}
-        ano={dados.year} total={dados.annual.contracted_value} />
+      <Treemap titulo="Valor contratado no ano" contexto={`${escopos[dados.annual_treemap.level]} · ${dados.year}`}
+        dados={dados.annual_treemap.items.map(item => ({ name: item.name, amount: item.contracted_value }))}
+        total={dados.annual.contracted_value} colunaValor="Contratado" vazio="Sem contratações neste recorte." />
       <Comparacao dados={dados} meses={filtros.get('window_months') ?? '12'} alterar={alterar} />
       <Rankings dados={dados} />
     </>}

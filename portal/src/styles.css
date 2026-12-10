@@ -272,16 +272,20 @@ tbody small { color: var(--muted); font-size: 10.5px; display: block; line-heigh
 .pagination { display: flex; gap: 9px; align-items: center; justify-content: flex-end; padding: 10px 14px;
   color: var(--muted); font-size: 12px; border-top: 1px solid var(--line); }
 
-.contract-period {
+.period-filter {
   grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
   align-items: end; gap: 8px 13px; padding-top: 12px; border-top: 1px solid var(--line);
 }
-.contract-period button { justify-self: start; margin-left: 0; min-height: 38px; }
-.contract-period .filter-error { grid-column: 1 / -1; margin-top: 0; }
+.period-filter button { justify-self: start; margin-left: 0; min-height: 38px; }
+.period-filter .filter-error { grid-column: 1 / -1; margin-top: 0; }
 .contract-metrics, .contract-flow .annual-values { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .contract-flow .annual-heading small { display: block; margin-top: 3px; font-size: 11px; white-space: normal; }
 .contract-panel { margin-bottom: 18px; scroll-margin-top: 14px; }
-.contract-table table { min-width: 680px; }
+.paginated-table table { min-width: 680px; }
+.spending-panel { margin-bottom: 18px; }
+.spending-total { text-align: right; }
+.spending-total span { display: block; color: var(--muted); font-size: 11px; }
+.spending-total strong { display: block; margin-top: 3px; color: var(--accent); font-size: 17px; white-space: nowrap; }
 .contract-back, .contract-link { color: var(--accent-ink); text-underline-offset: 3px; font-weight: 620; }
 .contract-back { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; margin-bottom: 16px; }
 .contract-facts {
@@ -392,7 +396,7 @@ tbody small { color: var(--muted); font-size: 10.5px; display: block; line-heigh
   .content-width { padding: 22px 13px 35px; }
   .page-heading p { font-size: 13px; }
   .annual-values { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .contract-period { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .period-filter { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .contract-metrics, .contract-flow .annual-values, .funding-counts {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -405,7 +409,7 @@ tbody small { color: var(--muted); font-size: 10.5px; display: block; line-heigh
   .comparison-body > div + div { border-left: 0; border-top: 1px solid var(--line); }
 }
 @media (max-width: 365px) {
-  .contract-period { grid-template-columns: minmax(0, 1fr); }
+  .period-filter { grid-template-columns: minmax(0, 1fr); }
   .operation-fields { grid-template-columns: minmax(0, 1fr); }
   .filter-fields, .filter-fields.with-category-selection { grid-template-columns: minmax(0, 1fr); }
   .category-selection summary { margin-top: 0; }

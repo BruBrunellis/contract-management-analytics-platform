@@ -1,11 +1,9 @@
-import { useEffect } from 'react';
-import { useLocation } from 'react-router-dom';
 import { apiUrl, calendar, compactMoney, integer, money, percent, useQuery } from './api';
 import type { Money, Publication } from './api';
 import { ContractFilters } from './ContractFilters';
 import { ContractHistory, ContractLink } from './ContractHistory';
-import { ContractTable } from './ContractTable';
-import type { ColunaContrato } from './ContractTable';
+import { PaginatedTable } from './PaginatedTable';
+import type { ColunaTabela } from './PaginatedTable';
 import {
   CONTRACT_FILTERS, CONTRACT_SUMMARY_FILTERS, CONTRACT_WINDOWS, contractStatuses,
   dataContrato, desvioAporte, prazoVencimento,
@@ -13,32 +11,33 @@ import {
 import type { ContractRow, ContractSummary } from './contractsApi';
 import type { AlterarFiltros } from './Filters';
 import { Mensagem } from './Status';
+import { useSectionAnchor } from './useSectionAnchor';
 
-const colunasComuns: ColunaContrato<ContractRow>[] = [
+const colunasComuns: ColunaTabela<ContractRow>[] = [
   { campo: 'contract_name', titulo: 'Contrato', celula: item => item.contract_name || item.contract_id },
   { campo: 'supplier_legal_name', titulo: 'Fornecedor', celula: item => item.supplier_legal_name ?? '—' },
   { campo: 'category_name', titulo: 'Categoria', celula: item => item.category_name ?? '—' },
 ];
-const colunasValores: ColunaContrato<ContractRow>[] = [
+const colunasValores: ColunaTabela<ContractRow>[] = [
   { campo: 'total_value', titulo: 'Valor contratado', celula: item => money(item.total_value), numerica: true },
   { campo: 'balance_value', titulo: 'Saldo', celula: item => money(item.balance_value), numerica: true },
 ];
-const colunaVigencia: ColunaContrato<ContractRow> = {
+const colunaVigencia: ColunaTabela<ContractRow> = {
   campo: 'validity_end_date', titulo: 'Vigência final', celula: item => dataContrato(item.validity_end_date),
 };
-const colunaStatus: ColunaContrato<ContractRow> = {
+const colunaStatus: ColunaTabela<ContractRow> = {
   campo: 'contract_status', titulo: 'Status',
   celula: item => item.contract_status ? contractStatuses[item.contract_status] : '—',
 };
-const colunasCarteira: ColunaContrato<ContractRow>[] = [
+const colunasCarteira: ColunaTabela<ContractRow>[] = [
   ...colunasComuns, colunaStatus, colunaVigencia, ...colunasValores,
 ];
-const colunasAtencao: ColunaContrato<ContractRow>[] = [
+const colunasAtencao: ColunaTabela<ContractRow>[] = [
   ...colunasComuns, colunaStatus, colunaVigencia,
   { campo: 'days_to_expiry', titulo: 'Prazo', celula: item => prazoVencimento(item.days_to_expiry) },
   colunasValores[1],
 ];
-const colunasAporte: ColunaContrato<ContractRow>[] = [
+const colunasAporte: ColunaTabela<ContractRow>[] = [
   ...colunasComuns,
   { campo: 'consumption_ratio', titulo: 'Consumo', celula: item => percent(item.consumption_ratio), numerica: true },
   { campo: 'elapsed_validity_ratio', titulo: 'Vigência decorrida',
@@ -46,7 +45,7 @@ const colunasAporte: ColunaContrato<ContractRow>[] = [
   { campo: 'funding_deviation', titulo: 'Desvio', celula: item => desvioAporte(item.funding_deviation), numerica: true },
   { campo: 'funding_risk', titulo: 'Risco de aporte', celula: item => item.funding_risk ?? 'Sem base' },
 ];
-const colunasEncerrados: ColunaContrato<ContractRow>[] = [
+const colunasEncerrados: ColunaTabela<ContractRow>[] = [
   ...colunasComuns,
   { campo: 'risk_evaluation_date', titulo: 'Data do encerramento', celula: item => dataContrato(item.risk_evaluation_date) },
   { campo: 'closure_reason', titulo: 'Motivo', celula: item => item.closure_reason ?? '—' },
@@ -118,21 +117,11 @@ function Indicadores({ resumo, filtros, alterar }: {
 export function Contracts({ publication, filtros, alterar }: {
   publication: Publication; filtros: URLSearchParams; alterar: AlterarFiltros;
 }) {
-  const { hash } = useLocation();
   const id = publication.publication_id;
+  useSectionAnchor(id);
   const { estado, repetir } = useQuery<ContractSummary>(apiUrl('contracts/summary', id, filtros, CONTRACT_SUMMARY_FILTERS));
   const resumo = estado.status === 'ready' ? estado.data : null;
   const refData = calendar(publication.as_of_date);
-
-  useEffect(() => {
-    if (!hash) return;
-    const frame = requestAnimationFrame(() => {
-      const destino = document.getElementById(hash.slice(1));
-      destino?.focus({ preventScroll: true });
-      destino?.scrollIntoView({ block: 'start' });
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [hash, id]);
 
   return <>
     <header className="page-heading"><h1>Contratos</h1></header>
@@ -163,7 +152,7 @@ export function Contracts({ publication, filtros, alterar }: {
         <div><dt>Baixo</dt><dd>{integer(resumo.counts.low_funding_count)}</dd></div>
         <div><dt>Sem base</dt><dd>{integer(resumo.counts.unclassified_funding_count)}</dd></div>
       </dl>}
-      <ContractTable url={`${apiUrl('contracts/worklist', id, filtros, CONTRACT_FILTERS)}&section=${painel.section}`}
+      <PaginatedTable url={`${apiUrl('contracts/worklist', id, filtros, CONTRACT_FILTERS)}&section=${painel.section}`}
         nome={painel.titulo} colunas={[
           { ...colunasComuns[0], celula: item => <ContractLink chave={item.contract_key}
             nome={item.contract_name || item.contract_id} filtros={filtros} origem={`#${painel.id}`} /> },

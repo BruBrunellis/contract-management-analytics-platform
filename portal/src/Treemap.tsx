@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { compactMoney, money, nomeEscopo } from './api';
-import type { AnnualTreemap as DadosMosaico, Money } from './api';
+import type { Money } from './api';
 
 const cores = [
   { fundo: '#365f83', texto: '#ffffff' },
@@ -53,13 +53,15 @@ function posicionar(blocos: Bloco[], retangulo: Retangulo): (Bloco & Retangulo)[
   ];
 }
 
-export function AnnualTreemap({ dados, nivel, ano, total }: {
-  dados: DadosMosaico; nivel: string; ano: number; total: Money;
+export function Treemap({ titulo, contexto, dados, total, colunaValor, vazio }: {
+  titulo: string; contexto: string; dados: { name: string; amount: Money }[];
+  total: Money; colunaValor: string; vazio: string;
 }) {
+  const tituloId = useId();
   const grafico = useRef<HTMLDivElement>(null);
   const [aspecto, definirAspecto] = useState(3);
-  const itens = dados.items.map(({ name, contracted_value }, ordem) => ({
-    nome: nomeEscopo(name), valor: contracted_value, peso: Number(contracted_value), ordem,
+  const itens = dados.map(({ name, amount }, ordem) => ({
+    nome: nomeEscopo(name), valor: amount, peso: Number(amount), ordem,
   }));
   const comArea = itens.filter(({ peso }) => peso > 0);
   const temArea = comArea.length > 0;
@@ -74,16 +76,16 @@ export function AnnualTreemap({ dados, nivel, ano, total }: {
   }, [temArea]);
   const blocos = posicionar(comArea, { x: 0, y: 0, largura: aspecto, altura: 1 });
 
-  return <section className="card treemap-card" aria-labelledby="treemap-title">
+  return <section className="card treemap-card" aria-labelledby={tituloId}>
     <div className="panel-heading">
       <div>
-        <h2 id="treemap-title">Valor contratado no ano</h2>
-        <p>{nivel} · {ano}</p>
+        <h2 id={tituloId}>{titulo}</h2>
+        <p>{contexto}</p>
       </div>
       {total !== null && <span className="panel-total" title={money(total)}>{compactMoney(total)}</span>}
     </div>
     {temArea ? <div className="treemap-plot" ref={grafico} role="img"
-      aria-label="Mosaico proporcional ao valor contratado no ano. Dados disponíveis na tabela abaixo.">
+      aria-label={`Mosaico proporcional. ${titulo}. Dados disponíveis na tabela abaixo.`}>
       {blocos.map(({ nome, valor, ordem, x, y, largura, altura }) => {
         const cor = cores[ordem % cores.length];
         return <div className="treemap-cell" key={ordem} title={`${nome} · ${money(valor)}`} style={{
@@ -95,7 +97,7 @@ export function AnnualTreemap({ dados, nivel, ano, total }: {
         </div>;
       })}
     </div> : <p className="empty">
-      {itens.length ? 'Sem valores positivos neste recorte.' : 'Sem contratações neste recorte.'}
+      {itens.length ? 'Sem valores positivos neste recorte.' : vazio}
     </p>}
     {temArea && itens.some(({ peso }) => peso < 0) &&
       <p className="treemap-note">A área representa os valores positivos. A tabela inclui os ajustes negativos.</p>}
@@ -103,8 +105,8 @@ export function AnnualTreemap({ dados, nivel, ano, total }: {
       <summary>Ver dados do mosaico</summary>
       <div className="table-scroll">
         <table>
-          <caption className="sr-only">Valor contratado no ano, em reais</caption>
-          <thead><tr><th scope="col">Referência</th><th scope="col" className="numeric">Contratado</th></tr></thead>
+          <caption className="sr-only">{titulo}, em reais</caption>
+          <thead><tr><th scope="col">Referência</th><th scope="col" className="numeric">{colunaValor}</th></tr></thead>
           <tbody>{itens.map(({ nome, valor, ordem }) => (
             <tr key={ordem}>
               <th scope="row">{nome}</th>

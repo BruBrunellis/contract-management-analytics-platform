@@ -14,6 +14,7 @@ import { calendar, useQuery } from './api';
 import type { Publication } from './api';
 
 const CategoryDashboard = lazy(() => import('./CategoryDashboard'));
+const Spending = lazy(() => import('./Spending'));
 
 const navegacao = [
   { path: '/categorias', label: 'Visão de Categoria', icon: LayoutDashboard },
@@ -169,7 +170,11 @@ export function App() {
               ? <Contracts publication={selecionada} filtros={filtros} alterar={alterar} /> : mensagem} />
             <Route path="/contratos/:contractKey" element={selecionada
               ? <ContractDetail publication={selecionada} filtros={filtros} /> : mensagem} />
-            {(['spending', 'fornecedores', 'qualidade'] as const).map((dominio) => (
+            <Route path="/spending" element={selecionada
+              ? <Suspense fallback={<Mensagem tipo="loading" titulo="Carregando Spending" />}>
+                <Spending publication={selecionada} filtros={filtros} alterar={alterar} />
+              </Suspense> : mensagem} />
+            {(['fornecedores', 'qualidade'] as const).map((dominio) => (
               <Route key={dominio} path={`/${dominio}`} element={selecionada
                 ? <Dominio key={dominio} dominio={dominio} publication={selecionada} filtros={filtros} alterar={alterar} />
                 : mensagem} />

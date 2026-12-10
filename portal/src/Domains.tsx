@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Filters } from './Filters';
 import type { AlterarFiltros } from './Filters';
 import { Mensagem } from './Status';
-import { apiUrl, calendar, LEGACY_SCOPE_FILTERS, money, percent } from './api';
+import { apiUrl, calendar, money, percent } from './api';
 import type { Publication } from './api';
 import { Pagination, usePagedQuery } from './Pagination';
 
@@ -15,20 +15,10 @@ interface Aba {
   api: string;
   colunas: Coluna[];
   data?: boolean;
-  categoria?: boolean;
   fornecedor?: boolean;
 }
 
 export const DOMINIOS = {
-  spending: {
-    nome: 'Spending',
-    abas: [
-      { nome: 'Pagamentos', api: 'spending', fornecedor: true, categoria: true, data: true,
-        colunas: [['payment_id', 'Pagamento'], ['payment_date', 'Data', 'date'],
-          ['supplier_legal_name', 'Fornecedor'], ['category_name', 'Categoria'],
-          ['payment_value', 'Valor pago', 'money']] },
-    ],
-  },
   fornecedores: {
     nome: 'Fornecedores',
     abas: [
@@ -85,10 +75,7 @@ function Tabela({ nome, colunas, dados }: { nome: string; colunas: Coluna[]; dad
 
 function parametrosDaAba(aba: Aba, filtros: URLSearchParams) {
   const parametros = new URLSearchParams();
-  for (const campo of [
-    ...(aba.categoria ? LEGACY_SCOPE_FILTERS : []),
-    ...(aba.fornecedor ? ['supplier_key', 'economic_group_key'] : []),
-  ]) {
+  for (const campo of aba.fornecedor ? ['supplier_key', 'economic_group_key'] : []) {
     for (const valor of filtros.getAll(campo)) {
       if (valor) parametros.append(campo, valor);
     }
@@ -114,8 +101,7 @@ export function Dominio({ dominio, publication, filtros, alterar }: {
   return <>
     <header className="page-heading"><h1>{definicao.nome}</h1></header>
     {dominio !== 'qualidade' && <Filters publication={publication} filtros={filtros} alterar={alterar}
-      campos={{ escopo: abaAtual.categoria, fornecedor: abaAtual.fornecedor, ano: abaAtual.data }}
-      categoriasMultiplas={false} />}
+      campos={{ fornecedor: abaAtual.fornecedor, ano: abaAtual.data }} />}
     <section className="card panel">
       <div className="domain-tabs" aria-label="Consultas">
         {definicao.abas.map((item, indice) => (

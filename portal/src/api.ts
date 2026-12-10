@@ -99,11 +99,10 @@ export interface Dashboard {
   top_suppliers: TopSupplier[];
 }
 
-export const LEGACY_SCOPE_FILTERS = [
-  'macro_group', 'category_group', 'category_family', 'category_key',
-] as const;
 export const CATEGORY_SELECTION_FILTERS = ['category_groups', 'category_families', 'category_keys'] as const;
-export const SCOPE_FILTERS = [...LEGACY_SCOPE_FILTERS, ...CATEGORY_SELECTION_FILTERS] as const;
+export const SCOPE_FILTERS = [
+  'macro_group', 'category_group', 'category_family', 'category_key', ...CATEGORY_SELECTION_FILTERS,
+] as const;
 export const COMMON_FILTERS = [
   ...SCOPE_FILTERS,
   'supplier_key', 'economic_group_key', 'year', 'cutoff_date',
