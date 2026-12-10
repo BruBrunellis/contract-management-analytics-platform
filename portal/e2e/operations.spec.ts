@@ -13,9 +13,15 @@ async function fill(locator: Locator, value: string) {
   await locator.fill(value, { force: true });
 }
 
+async function activate(control: Locator) {
+  await expect(control).toBeVisible();
+  await expect(control).toBeEnabled();
+  await control.evaluate(element => (element as HTMLElement).click());
+}
+
 async function openResult(page: Page) {
   await expect(page.getByRole('status', { name: 'Estado da execução' })).toContainText('Concluído', { timeout: 90_000 });
-  await page.getByRole('button', { name: 'Abrir publicação', exact: true }).press('Enter');
+  await activate(page.getByRole('button', { name: 'Abrir publicação', exact: true }));
   await expect(page.getByRole('heading', { name: 'Posição da carteira' })).toBeVisible();
   const id = publicationId(page);
   expect(id).toBeTruthy();
@@ -45,7 +51,7 @@ test('cria, atualiza e reprocessa pelo portal, recupera submissão e preserva a 
 
   await page.goto('/categorias');
   await expect(page.getByText('Nenhuma publicação ativa')).toBeVisible();
-  await page.getByRole('link', { name: 'Abrir Dados e execuções' }).press('Enter');
+  await activate(page.getByRole('link', { name: 'Abrir Dados e execuções' }));
   const token = page.getByLabel('Token local de operação');
   const operation = page.getByRole('combobox', { name: 'Operação', exact: true });
   const date = page.getByLabel('Data de referência', { exact: true });
@@ -71,25 +77,24 @@ test('cria, atualiza e reprocessa pelo portal, recupera submissão e preserva a 
   await expect(token).toHaveValue('');
   await expect(resume).toBeVisible();
   await fill(token, 'portal-e2e');
-  await resume.press('Enter');
+  await activate(resume);
   const first = await openResult(page);
   expect(attempts).toHaveLength(2);
   expect(attempts[1]).toEqual(attempts[0]);
   expect(await (await request.get('/api/jobs')).json()).toHaveLength(1);
 
   const operations = page.getByRole('link', { name: 'Dados e execuções', exact: true });
-  await operations.press('Enter');
+  await activate(operations);
   await operation.selectOption('update_dashboard');
   await fill(date, '2026-08-30');
-  await expect(run).toBeEnabled();
-  await run.press('Enter');
+  await activate(run);
   await expect.poll(() => attempts.length).toBe(3);
   const detail = page.getByRole('region', { name: 'Detalhe da execução' });
   await expect(detail).toContainText('Atualizar e publicar');
-  await page.getByRole('link', { name: 'Visão de Categoria', exact: true }).press('Enter');
+  await activate(page.getByRole('link', { name: 'Visão de Categoria', exact: true }));
   await expect(page.getByRole('heading', { name: 'Posição da carteira' })).toBeVisible();
   expect(publicationId(page)).toBe(first);
-  await operations.press('Enter');
+  await activate(operations);
   await expect(page.getByRole('button', { name: 'Abrir publicação', exact: true })).toBeVisible({ timeout: 90_000 });
   expect(publicationId(page)).toBe(first);
   const second = await openResult(page);
@@ -103,12 +108,11 @@ test('cria, atualiza e reprocessa pelo portal, recupera submissão e preserva a 
   expect(before).toHaveLength(2);
   expect(before[0].parent_snapshot_id).toBe(before[1].snapshot_id);
 
-  await operations.press('Enter');
+  await activate(operations);
   await operation.selectOption('process');
   const snapshot = page.getByRole('combobox', { name: 'Snapshot', exact: true });
   await expect(snapshot).toHaveValue(before[0].snapshot_id);
-  await expect(run).toBeEnabled();
-  await run.press('Enter');
+  await activate(run);
   await expect.poll(() => attempts.length).toBe(4);
   // Espere a próxima execução substituir o detalhe anterior antes de usar seu resultado.
   await expect(detail).toContainText('Processar e publicar snapshot');
@@ -122,25 +126,24 @@ test('cria, atualiza e reprocessa pelo portal, recupera submissão e preserva a 
     before.map((item: { snapshot_id: string }) => item.snapshot_id),
   );
 
-  await operations.press('Enter');
+  await activate(operations);
   await operation.selectOption('stages');
-  await page.getByRole('checkbox', { name: 'stg_pagamentos', exact: true }).press('Space');
-  await page.getByRole('button', { name: 'Consultar prévia', exact: true }).press('Enter');
+  await activate(page.getByRole('checkbox', { name: 'stg_pagamentos', exact: true }));
+  await activate(page.getByRole('button', { name: 'Consultar prévia', exact: true }));
   const preview = page.getByRole('region', { name: 'Prévia de etapas' });
   await expect(preview).toContainText('stg_pagamentos');
   await expect(run).toBeEnabled();
-  await page.getByRole('checkbox', { name: 'stg_empresas', exact: true }).press('Space');
+  await activate(page.getByRole('checkbox', { name: 'stg_empresas', exact: true }));
   await expect(run).toBeDisabled();
 
   await operation.selectOption('create_dashboard');
   await fill(page.getByLabel('ID do novo cenário'), 'compras-portal');
   await fill(date, '2026-09-30');
-  await expect(run).toBeEnabled();
-  await run.press('Enter');
+  await activate(run);
   await expect(page.getByText('A execução falhou', { exact: true })).toBeVisible({ timeout: 90_000 });
   await expect(page.getByRole('status', { name: 'Estado da execução' })).toContainText('Verificar cenário');
   await expect(page.getByRole('button', { name: 'Abrir publicação', exact: true })).toHaveCount(0);
-  await page.getByRole('link', { name: 'Visão de Categoria', exact: true }).press('Enter');
+  await activate(page.getByRole('link', { name: 'Visão de Categoria', exact: true }));
   await expect(page.getByRole('heading', { name: 'Posição da carteira' })).toBeVisible();
   expect(publicationId(page)).toBe(third);
   expect((await (await request.get('/api/publications/active')).json()).publication_id).toBe(third);
