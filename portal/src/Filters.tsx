@@ -1,8 +1,9 @@
 import { Building2, CalendarDays, FolderTree, SlidersHorizontal } from 'lucide-react';
-import { apiUrl, CATEGORY_FILTERS, nomeEscopo, SCOPE_FILTERS, useCollection } from './api';
+import { apiUrl, CATEGORY_FILTERS, LEGACY_SCOPE_FILTERS, nomeEscopo, SCOPE_FILTERS, useCollection } from './api';
 import type { Category, Publication, Supplier } from './api';
+import { CategoryFilters } from './CategoryFilters';
 
-export type AlterarFiltros = (alteracoes: Record<string, string | null>) => void;
+export type AlterarFiltros = (alteracoes: Record<string, string | readonly string[] | null>) => void;
 const labels = ['Macrogrupo', 'Grupo', 'Família', 'Categoria'];
 const categoryFields = ['category_macro_group', 'category_group', 'category_family', 'category_name'] as const;
 
@@ -13,7 +14,7 @@ function escopos(categorias: Category[]) {
     categoryFields.forEach((campo, nivel) => {
       const nome = categoria[campo];
       if (!nome) return;
-      const chave = SCOPE_FILTERS[nivel];
+      const chave = LEGACY_SCOPE_FILTERS[nivel];
       filtros[chave] = nivel === 3 ? categoria.category_key : nome;
       const value = new URLSearchParams(filtros).toString();
       mapa.set(value, { label: labels[nivel], title: Object.values(filtros).slice(0, -1).concat(nome).map(nomeEscopo).join(' / '),
@@ -33,19 +34,21 @@ interface Campos {
 }
 
 export function Filters({ publication, filtros, alterar, anos,
-  campos = { escopo: true, fornecedor: true, ano: true, corte: true } }: {
+  campos = { escopo: true, fornecedor: true, ano: true, corte: true }, categoriasMultiplas = true }: {
   publication: Publication;
   filtros: URLSearchParams;
   alterar: AlterarFiltros;
   anos?: number[];
   campos?: Campos;
+  categoriasMultiplas?: boolean;
 }) {
   const id = publication.publication_id;
   const categorias = useCollection<Category>(campos.escopo ? apiUrl('categories', id) : null);
   const fornecedores = useCollection<Supplier>(campos.fornecedor ? apiUrl('suppliers', id) : null);
-  const opcoes = escopos(categorias.estado.status === 'ready' ? categorias.estado.data : []);
+  const listaCategorias = categorias.estado.status === 'ready' ? categorias.estado.data : [];
+  const opcoes = escopos(categoriasMultiplas ? [] : listaCategorias);
   const escolhido = new URLSearchParams();
-  for (const campo of SCOPE_FILTERS) {
+  for (const campo of LEGACY_SCOPE_FILTERS) {
     const valor = filtros.get(campo);
     if (valor) escolhido.set(campo, valor);
   }
@@ -71,8 +74,11 @@ export function Filters({ publication, filtros, alterar, anos,
           Limpar filtros
         </button>
       </div>
-      <div className="filter-fields">
-        {campos.escopo && <label>
+      <div className={`filter-fields${campos.escopo && categoriasMultiplas ? ' with-category-selection' : ''}`}>
+        {campos.escopo && (categoriasMultiplas
+          ? <CategoryFilters categorias={listaCategorias} filtros={filtros} alterar={alterar}
+            estado={categorias.estado.status} />
+          : <label>
           <span><FolderTree size={14} /> Escopo</span>
           <select value={escolhido.toString()} onChange={(evento) => alterar({
             ...Object.fromEntries(SCOPE_FILTERS.map((campo) => [campo, null])),
@@ -88,7 +94,7 @@ export function Filters({ publication, filtros, alterar, anos,
               ))}
             </optgroup>)}
           </select>
-        </label>}
+        </label>)}
         {campos.fornecedor && <label>
           <span><Building2 size={14} /> Fornecedor ou grupo</span>
           <select value={fornecedorAtivo} onChange={(evento) => {

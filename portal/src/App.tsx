@@ -6,6 +6,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Dominio } from './Domains';
 import { Execucoes } from './Execucoes';
+import type { AlterarFiltros } from './Filters';
 import { Mensagem } from './Status';
 import { calendar, useQuery } from './api';
 import type { Publication } from './api';
@@ -73,16 +74,18 @@ export function App() {
     document.title = atual ? `${atual.label} · Inteligência de Contratos` : 'Inteligência de Contratos';
   }, [localizacao.pathname]);
 
-  function alterar(alteracoes: Record<string, string | null>) {
+  const alterar: AlterarFiltros = (alteracoes) => {
     definirFiltros((anteriores) => {
       const parametros = new URLSearchParams(anteriores);
       for (const [campo, valor] of Object.entries(alteracoes)) {
-        if (valor) parametros.set(campo, valor);
-        else parametros.delete(campo);
+        parametros.delete(campo);
+        for (const item of typeof valor === 'string' ? [valor] : valor ?? []) {
+          if (item) parametros.append(campo, item);
+        }
       }
       return parametros;
     });
-  }
+  };
 
   function selecionar(publication_id: string) {
     const pub = publicacoes.find((item) => item.publication_id === publication_id);

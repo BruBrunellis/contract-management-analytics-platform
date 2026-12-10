@@ -9,16 +9,14 @@ from fastapi import Query
 from pydantic import BaseModel, Field, field_validator
 
 from .analytics import _consultar, _linha
-from .analytics_models import Dinheiro, Recorte
+from .analytics_models import Dinheiro, RecorteCategorias
+from .category_filters import predicados_categoria
 from .models import ErroResposta, Id, IdGlobal
 
 Escopo = Literal["category_macro_group", "category_group", "category_family", "category_name"]
 
 
-class FiltrosCategoria(Recorte):
-    macro_group: Id | None = None
-    category_group: Id | None = None
-    category_family: Id | None = None
+class FiltrosCategoria(RecorteCategorias):
     economic_group_key: Id | None = None
     cutoff_date: date | None = None
     year: int | None = Field(default=None, ge=1, le=9999)
@@ -109,9 +107,9 @@ def _linhas(conexao, sql, parametros=()):
 
 
 def _escopo(filtros):
-    if filtros.category_family or filtros.category_key:
+    if filtros.category_family or filtros.category_key or filtros.category_families or filtros.category_keys:
         return "category_name"
-    if filtros.category_group:
+    if filtros.category_group or filtros.category_groups:
         return "category_family"
     if filtros.macro_group:
         return "category_group"
@@ -119,16 +117,14 @@ def _escopo(filtros):
 
 
 def _dimensoes(conexao, filtros, nivel):
-    condicoes = {"category_macro_group": filtros.macro_group, "category_group": filtros.category_group,
-                 "category_family": filtros.category_family, "category_key": filtros.category_key}
-    ativos = {campo: valor for campo, valor in condicoes.items() if valor is not None}
-    restricao = " WHERE " + " AND ".join(f"{campo} = ?" for campo in ativos) if ativos else ""
+    condicoes, valores = predicados_categoria(filtros)
+    restricao = " WHERE " + " AND ".join(condicoes) if condicoes else ""
     grupos = conexao.execute(
         f"""SELECT coalesce({nivel}, 'Sem classificação') AS name, list(category_key ORDER BY category_key)
             FROM src_dim_category{restricao} GROUP BY name ORDER BY name""",
-        list(ativos.values()),
+        valores,
     ).fetchall()
-    categorias = [chave for _, chaves in grupos for chave in chaves] if ativos else None
+    categorias = [chave for _, chaves in grupos for chave in chaves] if condicoes else None
     fornecedores = None
     if filtros.supplier_key or filtros.economic_group_key:
         fornecedores = [chave for chave, in conexao.execute(

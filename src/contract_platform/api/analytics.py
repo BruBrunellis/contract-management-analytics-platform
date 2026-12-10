@@ -25,6 +25,7 @@ from .analytics_models import (
     Resumo,
     Risco,
 )
+from .category_filters import predicados_categoria
 from .models import ErroResposta, falha_http
 
 LOGGER = logging.getLogger(__name__)
@@ -64,23 +65,20 @@ DOMINIOS = {
 
 def _restricoes(dominio, filtros):
     condicoes, valores = [], []
-    for campo in ("supplier_key", "category_key"):
-        valor = getattr(filtros, campo)
-        if valor is not None:
-            if campo not in dominio.campos:
-                raise ValueError(f"O filtro {campo} não se aplica a este domínio.")
-            condicoes.append(f"{campo} = ?")
-            valores.append(valor)
-    escopo = {"category_macro_group": filtros.macro_group, "category_group": filtros.category_group,
-              "category_family": filtros.category_family}
-    escopo = {campo: valor for campo, valor in escopo.items() if valor is not None}
+    if filtros.supplier_key is not None:
+        if "supplier_key" not in dominio.campos:
+            raise ValueError("O filtro supplier_key não se aplica a este domínio.")
+        condicoes.append("supplier_key = ?")
+        valores.append(filtros.supplier_key)
+
+    escopo, chaves = predicados_categoria(filtros)
     if escopo:
         if "category_key" not in dominio.campos:
-            raise ValueError("O filtro de escopo não se aplica a este domínio.")
-        selecao = " AND ".join(f"d.{campo} = ?" for campo in escopo)
-        condicoes.append(f"""EXISTS (SELECT 1 FROM src_dim_category d
-                          WHERE d.category_key = origem.category_key AND {selecao})""")
-        valores.extend(escopo.values())
+            raise ValueError("O filtro de categorias não se aplica a este domínio.")
+        selecao = " AND ".join(escopo)
+        condicoes.append(f"""EXISTS (SELECT 1 FROM src_dim_category
+                          WHERE category_key = origem.category_key AND {selecao})""")
+        valores.extend(chaves)
     if filtros.economic_group_key is not None:
         if "supplier_key" not in dominio.campos:
             raise ValueError("O filtro de grupo econômico não se aplica a este domínio.")

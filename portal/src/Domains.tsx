@@ -3,7 +3,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { Filters } from './Filters';
 import type { AlterarFiltros } from './Filters';
 import { Mensagem } from './Status';
-import { apiUrl, calendar, money, percent, useQuery } from './api';
+import { apiUrl, calendar, LEGACY_SCOPE_FILTERS, money, percent, SCOPE_FILTERS, useQuery } from './api';
 import type { Page, Publication } from './api';
 
 type Valor = string | number | boolean | null;
@@ -95,14 +95,16 @@ function Tabela({ nome, colunas, dados }: { nome: string; colunas: Coluna[]; dad
   </div>;
 }
 
-function parametrosDaAba(aba: Aba, filtros: URLSearchParams) {
+function parametrosDaAba(aba: Aba, filtros: URLSearchParams, categoriasMultiplas: boolean) {
   const parametros = new URLSearchParams();
+  const escopo = categoriasMultiplas ? SCOPE_FILTERS : LEGACY_SCOPE_FILTERS;
   for (const campo of [
-    ...(aba.categoria ? ['macro_group', 'category_group', 'category_family', 'category_key'] : []),
+    ...(aba.categoria ? escopo : []),
     ...(aba.fornecedor ? ['supplier_key', 'economic_group_key'] : []),
   ]) {
-    const valor = filtros.get(campo);
-    if (valor) parametros.set(campo, valor);
+    for (const valor of filtros.getAll(campo)) {
+      if (valor) parametros.append(campo, valor);
+    }
   }
   const ano = filtros.get('year');
   if (ano && aba.data) {
@@ -119,7 +121,8 @@ export function Dominio({ dominio, publication, filtros, alterar }: {
   const definicao = DOMINIOS[dominio];
   const [aba, setAba] = useState(0);
   const abaAtual: Aba = definicao.abas[aba];
-  const parametros = parametrosDaAba(abaAtual, filtros);
+  const categoriasMultiplas = dominio === 'contratos';
+  const parametros = parametrosDaAba(abaAtual, filtros, categoriasMultiplas);
   const chave = `${publication.publication_id}:${abaAtual.api}:${parametros}`;
   const [paginacao, definirPaginacao] = useState({ chave, offset: 0 });
   const offset = paginacao.chave === chave ? paginacao.offset : 0;
@@ -129,7 +132,8 @@ export function Dominio({ dominio, publication, filtros, alterar }: {
   return <>
     <header className="page-heading"><h1>{definicao.nome}</h1></header>
     {dominio !== 'qualidade' && <Filters publication={publication} filtros={filtros} alterar={alterar}
-      campos={{ escopo: abaAtual.categoria, fornecedor: abaAtual.fornecedor, ano: abaAtual.data }} />}
+      campos={{ escopo: abaAtual.categoria, fornecedor: abaAtual.fornecedor, ano: abaAtual.data }}
+      categoriasMultiplas={categoriasMultiplas} />}
     <section className="card panel">
       <div className="domain-tabs" aria-label="Consultas">
         {definicao.abas.map((item, indice) => (

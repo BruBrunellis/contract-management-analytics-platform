@@ -44,6 +44,32 @@ def test_visao_categoria_reconcilia_posicao_ano_spending_e_filtros(tmp_path):
                    DATE '2026-01-01', DATE '2026-12-31', ?::VARCHAR[], ?::VARCHAR[])""",
             selecionados,
         ).fetchone()
+        folha, fornecedor_opex, macrogrupo, grupo, familia = conexao.execute(
+            """SELECT category_key, supplier_key, category_macro_group, category_group, category_family
+               FROM vw_contracts WHERE category_macro_group = 'opex_focused'
+               ORDER BY contract_key LIMIT 1""",
+        ).fetchone()
+        outra, = conexao.execute(
+            """SELECT category_key FROM vw_contracts
+               WHERE category_macro_group = ? AND category_group <> ?
+               ORDER BY contract_key LIMIT 1""",
+            [macrogrupo, grupo],
+        ).fetchone()
+        uniao = [chave for chave, in conexao.execute(
+            """SELECT category_key FROM src_dim_category
+               WHERE category_macro_group = ? AND (category_group = ? OR category_key = ?)""",
+            [macrogrupo, grupo, outra],
+        ).fetchall()]
+        posicao_uniao, = conexao.execute(
+            """SELECT contracted_value FROM
+               metric_contract_position(DATE '2026-07-30', ?::VARCHAR[], ?::VARCHAR[])""",
+            [[fornecedor_opex], uniao],
+        ).fetchone()
+        contratos_uniao = conexao.execute(
+            """SELECT contract_key FROM vw_contracts
+               WHERE category_key IN (SELECT unnest(?::VARCHAR[])) ORDER BY contract_key""",
+            [uniao],
+        ).fetchall()
     with TestClient(app, base_url="http://127.0.0.1:8000", client=("127.0.0.1", 12345)) as cliente:
         filtro = {"publication_id": publication_id, "category_key": categoria,
                   "supplier_key": fornecedor, "cutoff_date": "2026-06-30", "year": 2026}
@@ -72,3 +98,35 @@ def test_visao_categoria_reconcilia_posicao_ano_spending_e_filtros(tmp_path):
         assert vazio.status_code == 200, vazio.text
         assert vazio.json()["spending_total"] is None
         assert vazio.json()["top_contracts"] == []
+
+        recorte = {
+            "publication_id": publication_id, "macro_group": macrogrupo,
+            "category_groups": [f"{macrogrupo}/{grupo}"] * 2,
+            "category_families": [f"{macrogrupo}/{grupo}/{familia}"],
+            "category_keys": [folha, outra],
+        }
+        resposta = cliente.get("/api/category-dashboard", params=recorte | {"supplier_key": fornecedor_opex})
+        assert resposta.status_code == 200, resposta.text
+        assert Decimal(resposta.json()["position"]["contracted_value"]) == posicao_uniao
+        contratos = cliente.get("/api/contracts", params=recorte | {"limit": 100})
+        assert contratos.status_code == 200, contratos.text
+        assert contratos.json()["total"] == len(contratos_uniao)
+        assert [item["contract_key"] for item in contratos.json()["items"]] == [
+            chave for chave, in contratos_uniao
+        ]
+        mudanca_escopo = cliente.get(
+            "/api/category-dashboard", params=recorte | {"macro_group": "capex_focused"},
+        )
+        assert mudanca_escopo.status_code == 200, mudanca_escopo.text
+        assert mudanca_escopo.json()["position"]["contracted_value"] is None
+        assert mudanca_escopo.json()["top_contracts"] == []
+
+        filtros_legados = {"publication_id": publication_id, "macro_group": macrogrupo,
+                          "category_group": grupo, "category_family": familia, "category_key": folha}
+        legado = cliente.get("/api/contracts", params=filtros_legados)
+        por_chave = cliente.get("/api/contracts", params={
+            "publication_id": publication_id, "category_keys": [folha],
+        })
+        assert legado.status_code == por_chave.status_code == 200
+        assert legado.json() == por_chave.json()
+        assert cliente.get("/api/contracts", params=recorte | {"category_families": ["sem-pais"]}).status_code == 422

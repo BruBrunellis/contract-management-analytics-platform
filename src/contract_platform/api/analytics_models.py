@@ -24,7 +24,20 @@ class Recorte(BaseModel):
     category_key: Id | None = None
 
 
-class Filtros(Recorte):
+GrupoCategoria = Annotated[str, Field(max_length=301, pattern=r"^[^/]*/[^/]+$")]
+FamiliaCategoria = Annotated[str, Field(max_length=452, pattern=r"^[^/]*/[^/]*/[^/]+$")]
+
+
+class RecorteCategorias(Recorte):
+    macro_group: Id | None = None
+    category_group: Id | None = None
+    category_family: Id | None = None
+    category_groups: tuple[GrupoCategoria, ...] = ()
+    category_families: tuple[FamiliaCategoria, ...] = ()
+    category_keys: tuple[Id, ...] = ()
+
+
+class Filtros(RecorteCategorias):
     limit: int = Field(default=25, ge=1, le=100)
     offset: int = Field(default=0, ge=0, le=2147483647)
     sort_by: str | None = Field(default=None, min_length=1, max_length=70)
@@ -32,9 +45,6 @@ class Filtros(Recorte):
     date_from: date | None = None
     date_to: date | None = None
     q: str | None = Field(default=None, min_length=1, max_length=120)
-    macro_group: Id | None = None
-    category_group: Id | None = None
-    category_family: Id | None = None
     economic_group_key: Id | None = None
 
     @model_validator(mode="after")

@@ -49,6 +49,14 @@ de KPI continuam disponíveis com seus contratos existentes.
 representa uma seleção vazia. Os fatos são selecionados pelas chaves do
 contrato. Para solicitar uma categoria por vez, passe sua chave na lista.
 
+Na API da Visão de Categoria e nas listagens com categorias, `macro_group`
+delimita o escopo. Repita `category_groups` para selecionar caminhos
+`macrogrupo/grupo`, `category_families` para caminhos
+`macrogrupo/grupo/família` e `category_keys` para chaves individuais.
+A união dessas seleções é resolvida na dimensão da publicação. Os parâmetros
+singulares `category_group`, `category_family` e `category_key` continuam
+aceitos e se aplicam como interseção.
+
 | Macro | Parâmetros além dos filtros de chaves | Saída |
 |---|---|---|
 | `metric_contract_position` | `p_cutoff` com uma data inclusiva | Uma posição acumulada com valor original, aditamentos, contratado, pago e saldo. |
