@@ -101,6 +101,20 @@ SELECT * FROM metric_contract_rolling(6, p_categories := ['CAT-01']);
   `/api/contracts/{contract_key}/events` são fixados na publicação e o
   histórico completo tem uma linha por evento.
 
+### Spending no portal
+
+- `/api/spending/summary` retorna o total, a série e o mix por categoria.
+  Todo o histórico usa períodos anuais. Um ano selecionado usa meses.
+  Um intervalo inclusivo usa meses até completar 12 meses de calendário
+  e trimestres acima disso. Cada valor considera somente os dias selecionados,
+  inclusive nas bordas de um mês ou trimestre.
+- `/api/spending/ranking` pagina o ranking denso de fornecedores e calcula
+  a participação sobre o total do recorte. Empates mantêm a mesma posição
+  e um total zero ou ausente resulta em participação nula.
+- `/api/spending/payments` pagina no grão de `spending_key` e inclui a chave
+  do contrato. Os três endpoints usam os mesmos pagamentos datados e
+  resolvidos da publicação e aceitam os mesmos filtros de categoria e fornecedor.
+
 ### Financeiro e risco
 
 | Macro | Parâmetros | Saída |

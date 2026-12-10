@@ -9,7 +9,8 @@ import { Mensagem } from './Status';
 
 export function ContractDetail({ publication, filtros }: { publication: Publication; filtros: URLSearchParams }) {
   const { contractKey } = useParams();
-  const { hash } = useLocation();
+  const { hash, state } = useLocation();
+  const veioDoSpending = state?.voltarPara === '/spending';
   const { estado, repetir } = useQuery<ContractRow>(contractKey
     ? apiUrl(`contracts/${encodeURIComponent(contractKey)}`, publication.publication_id) : null);
   const contrato = estado.status === 'ready' ? estado.data : null;
@@ -20,8 +21,11 @@ export function ContractDetail({ publication, filtros }: { publication: Publicat
   ] : [];
 
   return <>
-    <Link className="contract-back" to={{ pathname: '/contratos', search: filtros.toString(), hash: hash || '#carteira' }}>
-      <ArrowLeft size={16} aria-hidden="true" /> Voltar para Contratos
+    <Link className="contract-back" to={{
+      pathname: veioDoSpending ? '/spending' : '/contratos',
+      search: filtros.toString(), hash: hash || (veioDoSpending ? '#pagamentos' : '#carteira'),
+    }}>
+      <ArrowLeft size={16} aria-hidden="true" /> {veioDoSpending ? 'Voltar para Spending' : 'Voltar para Contratos'}
     </Link>
     {estado.status === 'loading' && <Mensagem tipo="loading" titulo="Carregando contrato" />}
     {estado.status === 'error' && <Mensagem tipo="error" titulo="Contrato indisponível"

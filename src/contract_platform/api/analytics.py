@@ -106,6 +106,24 @@ def _linha(conexao, sql, valores=()):
     return dict(zip(campos, resultado.fetchone(), strict=True))
 
 
+def _linhas(conexao, sql, valores=()):
+    consulta = conexao.execute(sql, valores)
+    campos = [coluna[0] for coluna in consulta.description]
+    return [dict(zip(campos, linha, strict=True)) for linha in consulta.fetchall()]
+
+
+def _pagina(conexao, cte, colunas, fonte, ordem, valores, filtros):
+    total, = conexao.execute(f"{cte} SELECT count(*) FROM {fonte}", valores).fetchone()
+    itens = _linhas(
+        conexao, f"{cte} SELECT {colunas} FROM {fonte} ORDER BY {ordem} LIMIT ? OFFSET ?",
+        [*valores, filtros.limit, filtros.offset],
+    )
+    return {
+        "publication_id": filtros.publication_id, "limit": filtros.limit, "offset": filtros.offset,
+        "total": total, "items": itens,
+    }
+
+
 class Consultas:
     def __init__(self, catalogo):
         self.catalogo = catalogo
@@ -125,15 +143,7 @@ class Consultas:
         relacao = f"{dominio.view} AS origem" + where
         colunas = ", ".join(dominio.campos)
         with self.catalogo.conectar_publicacao(filtros.publication_id) as conexao:
-            total = conexao.execute(f"SELECT count(*) FROM {relacao}", valores).fetchone()[0]
-            linhas = conexao.execute(
-                f"SELECT {colunas} FROM {relacao} ORDER BY {ordem} LIMIT ? OFFSET ?",
-                [*valores, filtros.limit, filtros.offset],
-            ).fetchall()
-        return {
-            "publication_id": filtros.publication_id, "total": total, "limit": filtros.limit,
-            "offset": filtros.offset, "items": [dict(zip(dominio.campos, linha, strict=True)) for linha in linhas],
-        }
+            return _pagina(conexao, "", colunas, relacao, ordem, valores, filtros)
 
     def _resumo(self, recorte):
         escopo = [[recorte.supplier_key] if recorte.supplier_key else None,

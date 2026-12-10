@@ -1,6 +1,28 @@
 """Resolução de recortes sobre a dimensão de categorias de uma publicação."""
 
-from .analytics_models import RecorteCategorias
+from typing import Literal
+
+from .analytics_models import RecorteCategorias, RecortePeriodo
+
+Escopo = Literal["category_macro_group", "category_group", "category_family", "category_name"]
+
+
+def nivel_categoria(filtros: RecorteCategorias, padrao: Escopo = "category_macro_group") -> Escopo:
+    if filtros.category_family or filtros.category_key or filtros.category_families or filtros.category_keys:
+        return "category_name"
+    if filtros.category_group or filtros.category_groups:
+        return "category_family"
+    if filtros.macro_group:
+        return "category_group"
+    return padrao
+
+
+def colunas_mosaico(nivel: Escopo) -> str:
+    return {
+        "category_group": "d.category_macro_group, d.category_group",
+        "category_family": "d.category_macro_group, d.category_group, d.category_family",
+        "category_name": "d.category_key, d.category_name",
+    }[nivel]
 
 
 def chaves_fornecedor(conexao, fornecedor, grupo):
@@ -44,3 +66,15 @@ def predicados_categoria(filtros: RecorteCategorias):
     if alternativas:
         condicoes.append("(" + " OR ".join(alternativas) + ")")
     return condicoes, valores
+
+
+def chaves_analiticas(conexao, filtros: RecortePeriodo):
+    fornecedores = chaves_fornecedor(conexao, filtros.supplier_key, filtros.economic_group_key)
+    condicoes, valores = predicados_categoria(filtros)
+    categorias = None
+    if condicoes:
+        restricao = " AND ".join(condicoes)
+        categorias = [chave for chave, in conexao.execute(
+            f"SELECT category_key FROM src_dim_category WHERE {restricao}", valores,
+        ).fetchall()]
+    return fornecedores, categorias

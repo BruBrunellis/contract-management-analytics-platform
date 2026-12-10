@@ -15,15 +15,17 @@ interface Serie {
   values: Money[];
 }
 
-export function Chart({ title, type, labels, series }: {
+export function Chart({ title, type, labels, series, orientation = 'horizontal' }: {
   title: string; type: 'line' | 'bar'; labels: string[]; series: Serie[];
+  orientation?: 'horizontal' | 'vertical';
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [ocultas, setOcultas] = useState<string[]>([]);
   const temDados = series.some(({ values }) => values.some((valor) => valor !== null));
   useEffect(() => {
     if (!canvas.current || !temDados) return;
-    const horizontal = type === 'bar';
+    const barras = type === 'bar';
+    const horizontal = barras && orientation === 'horizontal';
     const tema = getComputedStyle(canvas.current);
     const tinta = tema.getPropertyValue('--ink').trim();
     const secundario = tema.getPropertyValue('--muted').trim();
@@ -36,16 +38,16 @@ export function Chart({ title, type, labels, series }: {
         datasets: series.map((serie) => ({
           label: serie.label,
           data: serie.values.map((valor) => valor === null ? null : Number(valor)),
-          backgroundColor: horizontal ? serie.color : `${serie.color}19`,
+          backgroundColor: barras ? serie.color : `${serie.color}19`,
           borderColor: serie.color,
           borderRadius: 4,
-          borderWidth: horizontal ? 0 : 2.5,
-          maxBarThickness: 16,
+          borderWidth: barras ? 0 : 2.5,
+          maxBarThickness: horizontal ? 16 : 52,
           pointRadius: 3,
           pointHoverRadius: 5,
           pointBackgroundColor: papel,
           pointBorderColor: serie.color,
-          fill: !horizontal,
+          fill: !barras,
           spanGaps: false,
           tension: 0.28,
           hidden: ocultas.includes(serie.label),
@@ -83,7 +85,7 @@ export function Chart({ title, type, labels, series }: {
       },
     });
     return () => grafico.destroy();
-  }, [type, labels, series, ocultas, temDados]);
+  }, [type, labels, series, ocultas, temDados, orientation]);
 
   if (!temDados) return <p className="empty chart-empty">Sem valores para os filtros selecionados.</p>;
   return <>
