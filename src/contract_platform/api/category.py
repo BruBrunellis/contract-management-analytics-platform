@@ -3,18 +3,22 @@
 from datetime import date
 from decimal import Decimal
 from functools import lru_cache
-from typing import Annotated, Literal
+from typing import Annotated
 
 from fastapi import Query
 from pydantic import BaseModel, Field
 
-from .analytics import _consultar, _linha
+from .analytics import _consultar, _linha, _linhas
 from .analytics_models import Dinheiro, Janela, MesesJanela, Posicao, RecorteCategorias
-from .category_filters import chaves_fornecedor, predicados_categoria
+from .category_filters import (
+    Escopo,
+    chaves_fornecedor,
+    colunas_mosaico,
+    nivel_categoria,
+    predicados_categoria,
+)
 from .contracts import EM_ATENCAO
 from .models import ErroResposta, Id, IdGlobal
-
-Escopo = Literal["category_macro_group", "category_group", "category_family", "category_name"]
 
 
 class FiltrosCategoria(RecorteCategorias):
@@ -89,22 +93,6 @@ class VisaoCategoria(BaseModel):
     top_suppliers: list[FornecedorPrincipal]
 
 
-def _linhas(conexao, sql, parametros=()):
-    consulta = conexao.execute(sql, parametros)
-    campos = [coluna[0] for coluna in consulta.description]
-    return [dict(zip(campos, linha, strict=True)) for linha in consulta.fetchall()]
-
-
-def _escopo(filtros):
-    if filtros.category_family or filtros.category_key or filtros.category_families or filtros.category_keys:
-        return "category_name"
-    if filtros.category_group or filtros.category_groups:
-        return "category_family"
-    if filtros.macro_group:
-        return "category_group"
-    return "category_macro_group"
-
-
 def _dimensoes(conexao, filtros, nivel):
     condicoes, valores = predicados_categoria(filtros)
     restricao = " WHERE " + " AND ".join(condicoes) if condicoes else ""
@@ -128,11 +116,7 @@ def _posicao(conexao, corte, fornecedores, categorias):
 
 
 def _mosaico_anual(conexao, nivel, fornecedores, categorias, ano):
-    identidade = {
-        "category_group": "d.category_macro_group",
-        "category_family": "d.category_macro_group, d.category_group",
-        "category_name": "d.category_key",
-    }[nivel]
+    identidade = colunas_mosaico(nivel)
     itens = _linhas(
         conexao,
         f"""SELECT coalesce(d.{nivel}, 'Sem classificação') AS name,
@@ -140,7 +124,7 @@ def _mosaico_anual(conexao, nivel, fornecedores, categorias, ano):
             FROM _metric_events(?::VARCHAR[], ?::VARCHAR[]) e
             JOIN src_dim_category d USING (category_key)
             WHERE e.event_kind <> 'payment' AND year(e.event_date) = ?
-            GROUP BY {identidade}, d.{nivel}
+            GROUP BY {identidade}
             ORDER BY contracted_value DESC NULLS LAST, name, {identidade}""",
         [fornecedores, categorias, ano],
     )
@@ -189,7 +173,7 @@ def _calcular(catalogo, filtros):
         inicio, fim = date(ano, 1, 1), date(ano, 12, 31)
         anos = {ano, referencia.year}
         anos.update(row[0] for row in conexao.execute("SELECT fiscal_year FROM _metric_years(NULL)").fetchall())
-        nivel = _escopo(filtros)
+        nivel = nivel_categoria(filtros)
         nivel_mosaico = "category_name" if nivel == "category_macro_group" else nivel
         fornecedores, categorias, grupos = _dimensoes(conexao, filtros, nivel)
         selecionados = [fornecedores, categorias]

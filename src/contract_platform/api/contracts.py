@@ -5,9 +5,9 @@ from functools import lru_cache
 from typing import Annotated, Literal
 
 from fastapi import Query
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field
 
-from .analytics import _consultar, _linha
+from .analytics import _consultar, _linha, _pagina
 from .analytics_models import (
     Contrato,
     Dinheiro,
@@ -15,10 +15,10 @@ from .analytics_models import (
     MesesJanela,
     Pagina,
     Posicao,
-    RecorteCategorias,
+    RecortePeriodo,
     Renovacao,
 )
-from .category_filters import chaves_fornecedor, predicados_categoria
+from .category_filters import chaves_analiticas
 from .models import Id, IdGlobal, falha_http
 
 EM_ATENCAO = "expiry_status IN ('expired', 'expires_in_30_days', 'expires_in_60_days', 'expires_in_90_days')"
@@ -27,27 +27,8 @@ Situacao = Literal["ativo", "vencido", "encerrado"]
 Secao = Literal["portfolio", "attention", "funding", "closed"]
 
 
-class RecorteContratos(RecorteCategorias):
-    economic_group_key: Id | None = None
+class RecorteContratos(RecortePeriodo):
     contract_status: Situacao | None = None
-    year: int | None = Field(default=None, ge=1, le=9999)
-    date_from: date | None = None
-    date_to: date | None = None
-
-    @model_validator(mode="after")
-    def validar_periodo(self):
-        if self.year is not None and (self.date_from is not None or self.date_to is not None):
-            raise ValueError("Escolha um ano ou um período personalizado.")
-        if (self.date_from is None) != (self.date_to is None):
-            raise ValueError("Informe as duas datas do período personalizado.")
-        if self.date_from is not None and self.date_to is not None and self.date_from > self.date_to:
-            raise ValueError("A data inicial deve ser anterior ou igual à data final.")
-        return self
-
-    def periodo(self):
-        if self.year is not None:
-            return date(self.year, 1, 1), date(self.year, 12, 31)
-        return self.date_from, self.date_to
 
 
 class FiltrosResumoContratos(RecorteContratos):
@@ -118,18 +99,6 @@ class DetalheContrato(ContratoOperacional):
     publication_id: IdGlobal
 
 
-def _chaves(conexao, filtros):
-    fornecedores = chaves_fornecedor(conexao, filtros.supplier_key, filtros.economic_group_key)
-    condicoes, valores = predicados_categoria(filtros)
-    categorias = None
-    if condicoes:
-        restricao = " AND ".join(condicoes)
-        categorias = [chave for chave, in conexao.execute(
-            f"SELECT category_key FROM src_dim_category WHERE {restricao}", valores,
-        ).fetchall()]
-    return fornecedores, categorias
-
-
 def _carteira(conexao):
     tem_motivo, = conexao.execute(
         """SELECT EXISTS (SELECT 1 FROM information_schema.columns
@@ -166,7 +135,7 @@ def _resumo(catalogo, filtros):
         corte = filtros.cutoff_date or referencia
         if corte > referencia:
             raise ValueError("A data de corte deve ser igual ou anterior à data do snapshot.")
-        chaves = _chaves(conexao, filtros)
+        chaves = chaves_analiticas(conexao, filtros)
         recorte = [*chaves, *chaves, filtros.contract_status, filtros.contract_status]
         cfg = _carteira(conexao)
         contagens = _linha(
@@ -238,20 +207,6 @@ def _resumo(catalogo, filtros):
     )
 
 
-def _pagina(conexao, cte, colunas, fonte, ordem, valores, filtros):
-    total, = conexao.execute(f"{cte} SELECT count(*) FROM {fonte}", valores).fetchone()
-    consulta = conexao.execute(
-        f"""{cte} SELECT {colunas} FROM {fonte} ORDER BY {ordem}
-            LIMIT ? OFFSET ?""",
-        [*valores, filtros.limit, filtros.offset],
-    )
-    campos = [coluna[0] for coluna in consulta.description]
-    return {
-        "publication_id": filtros.publication_id, "limit": filtros.limit, "offset": filtros.offset,
-        "total": total, "items": [dict(zip(campos, linha, strict=True)) for linha in consulta.fetchall()],
-    }
-
-
 def _listar(catalogo, filtros):
     inicio, fim = filtros.periodo()
     datas = [inicio, inicio, fim, fim]
@@ -263,7 +218,7 @@ def _listar(catalogo, filtros):
                    "risk_evaluation_date DESC NULLS LAST", [MOTIVO_RISCO_ALTO, *datas]),
     }[filtros.section]
     with catalogo.conectar_publicacao(filtros.publication_id) as conexao:
-        chaves = _chaves(conexao, filtros)
+        chaves = chaves_analiticas(conexao, filtros)
         valores = [*chaves, *chaves, filtros.contract_status, filtros.contract_status, *parametros]
         return _pagina(
             conexao, f"WITH {_carteira(conexao)}", COLUNAS_CARTEIRA, f"carteira WHERE {where}",
@@ -274,7 +229,7 @@ def _listar(catalogo, filtros):
 def _renovacoes(catalogo, filtros):
     inicio, fim = filtros.periodo()
     with catalogo.conectar_publicacao(filtros.publication_id) as conexao:
-        chaves = _chaves(conexao, filtros)
+        chaves = chaves_analiticas(conexao, filtros)
         fonte = f"""vw_renewals r JOIN _metric_contract_scope(?::VARCHAR[], ?::VARCHAR[]) c USING (contract_key)
                     WHERE (?::VARCHAR IS NULL OR c.contract_status = ?)
                       AND {_entre_datas("r.validity_start_date")}"""

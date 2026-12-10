@@ -62,6 +62,28 @@ class RecorteCategorias(Recorte):
     category_keys: tuple[Id, ...] = ()
 
 
+class RecortePeriodo(RecorteCategorias):
+    economic_group_key: Id | None = None
+    year: int | None = Field(default=None, ge=1, le=9999)
+    date_from: date | None = None
+    date_to: date | None = None
+
+    @model_validator(mode="after")
+    def validar_periodo(self):
+        if self.year is not None and (self.date_from is not None or self.date_to is not None):
+            raise ValueError("Escolha um ano ou um período personalizado.")
+        if (self.date_from is None) != (self.date_to is None):
+            raise ValueError("Informe as duas datas do período personalizado.")
+        if self.date_from is not None and self.date_to is not None and self.date_from > self.date_to:
+            raise ValueError("A data inicial deve ser anterior ou igual à data final.")
+        return self
+
+    def periodo(self):
+        if self.year is not None:
+            return date(self.year, 1, 1), date(self.year, 12, 31)
+        return self.date_from, self.date_to
+
+
 class Filtros(RecorteCategorias):
     limit: int = Field(default=25, ge=1, le=100)
     offset: int = Field(default=0, ge=0, le=2147483647)

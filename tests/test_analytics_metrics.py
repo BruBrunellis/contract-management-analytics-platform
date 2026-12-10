@@ -1,10 +1,14 @@
+from contextlib import nullcontext
 from datetime import date
 from decimal import Decimal
 
 import duckdb
 import pytest
+from fastapi.testclient import TestClient
 
 from contract_platform.analytics.resources import SQL_DIR
+from contract_platform.api.app import criar_app
+from contract_platform.catalog import Catalog
 
 
 @pytest.fixture
@@ -147,6 +151,89 @@ def test_filtro_de_gastos_usa_chaves_do_contrato_e_denominador_da_selecao(banco)
         "SELECT payment_id, category_key, supplier_key "
         "FROM metric_spending_payments(DATE '2026-01-01', DATE '2026-01-01')"
     ).fetchone() == ("P1", "A", "S1")
+
+
+def test_api_spending_reconcilia_periodos_mix_ranking_e_pagamentos(banco, monkeypatch, tmp_path):
+    banco.execute(
+        """
+        ALTER TABLE vw_spending ADD COLUMN spending_key VARCHAR;
+        ALTER TABLE vw_spending ADD COLUMN contract_id VARCHAR;
+        ALTER TABLE vw_spending ADD COLUMN cost_center VARCHAR;
+        CREATE TABLE vw_suppliers (supplier_key VARCHAR, economic_group_key VARCHAR);
+        INSERT INTO vw_suppliers VALUES ('S1', 'G1'), ('S2', 'G2'), ('S3', 'G2');
+        INSERT INTO vw_contracts
+            (contract_key, supplier_key, supplier_legal_name, economic_group_key,
+             category_key, category_name, category_macro_group, category_group, category_family)
+        VALUES ('C1', 'S1', 'Fornecedor 1', 'G1', 'A', 'Ativos', 'capex_focused', 'obra', 'estrutura'),
+               ('C2', 'S2', 'Fornecedor 2', 'G2', 'B', 'Serviços', 'opex_focused', 'operacao', 'apoio'),
+               ('C3', 'S3', 'Fornecedor 3', 'G2', 'C', 'Sistemas', 'opex_focused', 'software', 'licencas');
+        CREATE TABLE src_dim_category AS SELECT DISTINCT category_key, category_macro_group,
+            category_group, category_family FROM vw_contracts;
+        INSERT INTO vw_spending (payment_id, spending_key, contract_key, contract_id, payment_date, payment_value)
+        VALUES ('P0', 'K0', 'C1', 'CT1', '2024-12-31', 10),
+               ('P1', 'K1', 'C1', 'CT1', '2025-01-01', 20),
+               ('P2', 'K2', 'C2', 'CT2', '2025-01-01', 20),
+               ('P3', 'K3', 'C3', 'CT3', '2025-03-01', NULL),
+               ('P4', 'K4', 'C2', 'CT2', '2025-12-31', 0),
+               ('P5', 'K5', 'C1', 'CT1', '2026-01-01', 10),
+               ('P6', 'K6', 'C3', 'CT3', '2026-02-28', NULL),
+               ('sem-data', 'K7', 'C1', 'CT1', NULL, 99),
+               ('sem-contrato', 'K8', 'inexistente', 'CT0', '2025-01-01', 99);
+        """,
+    )
+    monkeypatch.setattr(Catalog, "conectar_publicacao", lambda _, publicacao: nullcontext(banco))
+    app = criar_app(root=tmp_path, token="teste-local", iniciar_executor=False)
+    with TestClient(app, base_url="http://127.0.0.1:8000", client=("127.0.0.1", 12345)) as cliente:
+        publicacao = "a" * 32
+
+        def consultar(rota, **filtros):
+            resposta = cliente.get(f"/api/spending/{rota}", params={"publication_id": publicacao, **filtros})
+            assert resposta.status_code == 200, resposta.text
+            return resposta.json()
+
+        completo = consultar("summary")
+        assert completo["years"] == [2026, 2025, 2024]
+        assert completo["granularity"] == "year"
+        assert completo["total_spending"] == "60.00"
+        assert completo["payment_count"] == 7
+        assert [(item["period_start"], item["amount"]) for item in completo["series"]] == [
+            ("2024-01-01", "10.00"), ("2025-01-01", "40.00"), ("2026-01-01", "10.00"),
+        ]
+
+        ano = consultar("summary", year=2025)
+        assert ano["granularity"] == "month"
+        assert [item["amount"] for item in ano["series"]] == ["40.00", *[None] * 10, "0.00"]
+        assert ano["category_mix"] == {"level": "category_name", "items": [
+            {"name": "Ativos", "amount": "20.00"}, {"name": "Serviços", "amount": "20.00"},
+            {"name": "Sistemas", "amount": None},
+        ]}
+        doze_meses = consultar("summary", date_from="2025-01-01", date_to="2025-12-31")
+        assert doze_meses["series"] == ano["series"]
+        longo = consultar("summary", date_from="2025-01-01", date_to="2026-01-01")
+        assert longo["granularity"] == "quarter"
+        assert [item["amount"] for item in longo["series"]] == ["40.00", None, None, "0.00", "10.00"]
+
+        ranking = consultar("ranking", year=2025)
+        assert [(item["supplier_key"], item["spending_rank"], item["spending_concentration_ratio"])
+                for item in ranking["items"]] == [("S1", 1, 0.5), ("S2", 1, 0.5), ("S3", 2, None)]
+        zero = consultar("ranking", date_from="2025-12-31", date_to="2025-12-31")
+        assert zero["items"][0]["total_spending"] == "0.00"
+        assert zero["items"][0]["spending_concentration_ratio"] is None
+
+        recorte = {"year": 2025, "supplier_key": "S2", "macro_group": "opex_focused",
+                   "category_groups": ["opex_focused/operacao"], "category_keys": ["B", "C"]}
+        selecionado = consultar("summary", **recorte)
+        pagamentos = consultar("payments", **recorte, limit=1)
+        segunda = consultar("payments", **recorte, limit=1, offset=1)
+        assert selecionado["payment_count"] == pagamentos["total"] == segunda["total"] == 2
+        assert pagamentos["items"][0]["payment_id"] == "P4"
+        assert segunda["items"][0]["payment_id"] == "P2"
+        assert segunda["items"][0]["contract_id"] == "CT2"
+        assert selecionado["total_spending"] == "20.00"
+        assert consultar("summary", year=1900)["total_spending"] is None
+        assert cliente.get("/api/spending/summary", params={
+            "publication_id": publicacao, "year": 2025, "date_from": "2025-01-01",
+        }).status_code == 422
 
 
 def test_vencimento_tem_faixa_por_data_e_alerta_apenas_para_ativos(banco):
