@@ -5,6 +5,7 @@ import {
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Dominio } from './Domains';
+import { ContractDetail } from './ContractDetail';
 import { Contracts } from './Contracts';
 import { Execucoes } from './Execucoes';
 import type { AlterarFiltros } from './Filters';
@@ -166,6 +167,8 @@ export function App() {
               openPublication={abrirPublicacao} />} />
             <Route path="/contratos" element={selecionada
               ? <Contracts publication={selecionada} filtros={filtros} alterar={alterar} /> : mensagem} />
+            <Route path="/contratos/:contractKey" element={selecionada
+              ? <ContractDetail publication={selecionada} filtros={filtros} /> : mensagem} />
             {(['spending', 'fornecedores', 'qualidade'] as const).map((dominio) => (
               <Route key={dominio} path={`/${dominio}`} element={selecionada
                 ? <Dominio key={dominio} dominio={dominio} publication={selecionada} filtros={filtros} alterar={alterar} />

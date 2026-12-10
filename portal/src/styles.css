@@ -282,6 +282,14 @@ tbody small { color: var(--muted); font-size: 10.5px; display: block; line-heigh
 .contract-flow .annual-heading small { display: block; margin-top: 3px; font-size: 11px; white-space: normal; }
 .contract-panel { margin-bottom: 18px; scroll-margin-top: 14px; }
 .contract-table table { min-width: 680px; }
+.contract-back, .contract-link { color: var(--accent-ink); text-underline-offset: 3px; font-weight: 620; }
+.contract-back { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; margin-bottom: 16px; }
+.contract-facts {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 185px), 1fr));
+  gap: 14px; margin: 0; padding: 2px 17px 17px;
+}
+.contract-facts dt { color: var(--muted); font-size: 12px; }
+.contract-facts dd { margin: 4px 0 0; overflow-wrap: anywhere; font-weight: 620; }
 .funding-counts {
   display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px 12px;
   margin: 0 16px 13px; padding: 10px 12px; background: var(--surface-muted); border-radius: 7px;

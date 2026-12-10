@@ -3,9 +3,13 @@ import { useLocation } from 'react-router-dom';
 import { apiUrl, calendar, compactMoney, integer, money, percent, useQuery } from './api';
 import type { Money, Publication } from './api';
 import { ContractFilters } from './ContractFilters';
+import { ContractHistory, ContractLink } from './ContractHistory';
 import { ContractTable } from './ContractTable';
 import type { ColunaContrato } from './ContractTable';
-import { CONTRACT_FILTERS, CONTRACT_SUMMARY_FILTERS, CONTRACT_WINDOWS, contractStatuses } from './contractsApi';
+import {
+  CONTRACT_FILTERS, CONTRACT_SUMMARY_FILTERS, CONTRACT_WINDOWS, contractStatuses,
+  dataContrato, desvioAporte, prazoVencimento,
+} from './contractsApi';
 import type { ContractRow, ContractSummary } from './contractsApi';
 import type { AlterarFiltros } from './Filters';
 import { Mensagem } from './Status';
@@ -20,7 +24,7 @@ const colunasValores: ColunaContrato<ContractRow>[] = [
   { campo: 'balance_value', titulo: 'Saldo', celula: item => money(item.balance_value), numerica: true },
 ];
 const colunaVigencia: ColunaContrato<ContractRow> = {
-  campo: 'validity_end_date', titulo: 'Vigência final', celula: item => data(item.validity_end_date),
+  campo: 'validity_end_date', titulo: 'Vigência final', celula: item => dataContrato(item.validity_end_date),
 };
 const colunaStatus: ColunaContrato<ContractRow> = {
   campo: 'contract_status', titulo: 'Status',
@@ -31,7 +35,7 @@ const colunasCarteira: ColunaContrato<ContractRow>[] = [
 ];
 const colunasAtencao: ColunaContrato<ContractRow>[] = [
   ...colunasComuns, colunaStatus, colunaVigencia,
-  { campo: 'days_to_expiry', titulo: 'Prazo', celula: item => prazo(item.days_to_expiry) },
+  { campo: 'days_to_expiry', titulo: 'Prazo', celula: item => prazoVencimento(item.days_to_expiry) },
   colunasValores[1],
 ];
 const colunasAporte: ColunaContrato<ContractRow>[] = [
@@ -39,29 +43,14 @@ const colunasAporte: ColunaContrato<ContractRow>[] = [
   { campo: 'consumption_ratio', titulo: 'Consumo', celula: item => percent(item.consumption_ratio), numerica: true },
   { campo: 'elapsed_validity_ratio', titulo: 'Vigência decorrida',
     celula: item => percent(item.elapsed_validity_ratio), numerica: true },
-  { campo: 'funding_deviation', titulo: 'Desvio', celula: item => desvio(item.funding_deviation), numerica: true },
+  { campo: 'funding_deviation', titulo: 'Desvio', celula: item => desvioAporte(item.funding_deviation), numerica: true },
   { campo: 'funding_risk', titulo: 'Risco de aporte', celula: item => item.funding_risk ?? 'Sem base' },
 ];
 const colunasEncerrados: ColunaContrato<ContractRow>[] = [
   ...colunasComuns,
-  { campo: 'risk_evaluation_date', titulo: 'Data do encerramento', celula: item => data(item.risk_evaluation_date) },
+  { campo: 'risk_evaluation_date', titulo: 'Data do encerramento', celula: item => dataContrato(item.risk_evaluation_date) },
   { campo: 'closure_reason', titulo: 'Motivo', celula: item => item.closure_reason ?? '—' },
 ];
-
-function data(valor: string | null) {
-  return valor ? calendar(valor) : '—';
-}
-
-function prazo(dias: number | null) {
-  if (dias === null) return '—';
-  if (dias === 0) return 'Vence hoje';
-  return dias < 0 ? `Vencido há ${integer(-dias)} dias` : `Em ${integer(dias)} dias`;
-}
-
-const diferenca = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1, signDisplay: 'exceptZero' });
-function desvio(valor: number | null) {
-  return valor === null ? '—' : `${diferenca.format(valor * 100)} p.p.`;
-}
 
 function Montante({ valor }: { valor: Money }) {
   return <span title={money(valor)}>{compactMoney(valor)}</span>;
@@ -175,7 +164,16 @@ export function Contracts({ publication, filtros, alterar }: {
         <div><dt>Sem base</dt><dd>{integer(resumo.counts.unclassified_funding_count)}</dd></div>
       </dl>}
       <ContractTable url={`${apiUrl('contracts/worklist', id, filtros, CONTRACT_FILTERS)}&section=${painel.section}`}
-        nome={painel.titulo} colunas={painel.colunas} identificar={item => item.contract_key} />
+        nome={painel.titulo} colunas={[
+          { ...colunasComuns[0], celula: item => <ContractLink chave={item.contract_key}
+            nome={item.contract_name || item.contract_id} filtros={filtros} origem={`#${painel.id}`} /> },
+          ...painel.colunas.slice(1),
+        ]} identificar={item => item.contract_key} />
     </section>)}
+    <section id="renovacoes" tabIndex={-1} className="card contract-panel" aria-labelledby="renewals-title">
+      <div className="panel-heading"><div><h2 id="renewals-title">Renovações e aportes</h2>
+        <p>Início de vigência · {periodoEmTexto(filtros)}</p></div></div>
+      <ContractHistory publicationId={id} filtros={filtros} />
+    </section>
   </>;
 }

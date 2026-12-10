@@ -64,20 +64,6 @@ O mosaico abre por categoria. O filtro de macrogrupo ou de grupo permite
 exibir, respectivamente, grupos ou famílias do recorte. A tabela do mosaico
 mantém os valores integrais, inclusive os itens sem área positiva.
 
-### Contratos e Renovações no portal
-
-- `/api/contracts/summary` usa `cutoff_date` para a posição acumulada,
-  ano ou `date_from` e `date_to` inclusivos para os fluxos e
-  `window_months` para comparar janelas encerradas na data do snapshot.
-- `/api/contracts/worklist` pagina contratos por `section`. A carteira usa
-  a data de início da vigência no recorte temporal. Atenção e risco de aporte
-  usam a data do snapshot. A lista de encerramentos usa a data da avaliação
-  de risco e o motivo de encerramento registrado na dimensão.
-- `/api/contracts/renewals` pagina eventos pelo início da vigência. O
-  detalhe `/api/contracts/{contract_key}` e o histórico
-  `/api/contracts/{contract_key}/events` são fixados na publicação e o
-  histórico completo tem uma linha por evento.
-
 | Macro | Parâmetros além dos filtros de chaves | Saída |
 |---|---|---|
 | `metric_contract_position` | `p_cutoff` com uma data inclusiva | Uma posição acumulada com valor original, aditamentos, contratado, pago e saldo. |
@@ -100,6 +86,20 @@ SELECT * FROM metric_contract_annual_flow([2025, 2026], p_categories := ['CAT-01
 SELECT * FROM metric_contract_position(DATE '2026-07-31');
 SELECT * FROM metric_contract_rolling(6, p_categories := ['CAT-01']);
 ```
+
+### Contratos e Renovações no portal
+
+- `/api/contracts/summary` usa `cutoff_date` para a posição acumulada,
+  ano ou `date_from` e `date_to` inclusivos para os fluxos e
+  `window_months` para comparar janelas encerradas na data do snapshot.
+- `/api/contracts/worklist` pagina contratos por `section`. A carteira usa
+  a data de início da vigência no recorte temporal. Atenção e risco de aporte
+  usam a data do snapshot. A lista de encerramentos usa a data da avaliação
+  de risco e o motivo de encerramento registrado na dimensão.
+- `/api/contracts/renewals` pagina eventos pelo início da vigência. O
+  detalhe `/api/contracts/{contract_key}` e o histórico
+  `/api/contracts/{contract_key}/events` são fixados na publicação e o
+  histórico completo tem uma linha por evento.
 
 ### Financeiro e risco
 

@@ -1,4 +1,4 @@
-import { SCOPE_FILTERS } from './api';
+import { calendar, integer, SCOPE_FILTERS } from './api';
 import type { Money } from './api';
 
 export const CONTRACT_FILTERS = [
@@ -10,6 +10,21 @@ export const CONTRACT_WINDOWS = [6, 12, 24, 36, 48];
 export const contractStatuses = {
   ativo: 'Ativo', vencido: 'Vencido', encerrado: 'Encerrado',
 } as const;
+
+export function dataContrato(valor: string | null) {
+  return valor ? calendar(valor) : '—';
+}
+
+export function prazoVencimento(dias: number | null) {
+  if (dias === null) return '—';
+  if (dias === 0) return 'Vence hoje';
+  return dias < 0 ? `Vencido há ${integer(-dias)} dias` : `Em ${integer(dias)} dias`;
+}
+
+const diferenca = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1, signDisplay: 'exceptZero' });
+export function desvioAporte(valor: number | null) {
+  return valor === null ? '—' : `${diferenca.format(valor * 100)} p.p.`;
+}
 
 export interface ContractSummary {
   publication_id: string;

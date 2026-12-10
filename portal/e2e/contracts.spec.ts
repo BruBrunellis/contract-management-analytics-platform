@@ -50,3 +50,56 @@ test('abre os contratos em atenção pelo card e aplica ano ou período inclusiv
   await expect(page.getByLabel('Data inicial', { exact: true })).toHaveValue('2026-01-01');
   await expect(page.getByLabel('Data final', { exact: true })).toHaveValue('2026-07-30');
 });
+
+test('abre o contrato pelo teclado e mantém a publicação histórica e o recorte ao voltar', async ({ page, request }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const publicacoes = await (await request.get('/api/publications')).json() as {
+    publication_id: string; active: boolean;
+  }[];
+  const historica = publicacoes.find(item => !item.active)!;
+  expect(historica).toBeTruthy();
+  const id = historica.publication_id;
+  const renovo = await (await request.get(`/api/contracts/renewals?publication_id=${id}&limit=100`)).json() as {
+    items: { contract_key: string; amendment_id: string }[];
+  };
+  const repetidos = renovo.items.find((item, indice) =>
+    renovo.items.slice(indice + 1).some(outro => outro.contract_key === item.contract_key),
+  );
+  expect(repetidos).toBeTruthy();
+  const chave = encodeURIComponent(repetidos!.contract_key);
+  const contrato = await (await request.get(`/api/contracts/${chave}?publication_id=${id}`)).json();
+  const historico = await (await request.get(`/api/contracts/${chave}/events?publication_id=${id}`)).json() as {
+    items: { amendment_id: string }[];
+  };
+  expect(historico.items.length).toBeGreaterThan(1);
+  const recorte = new URLSearchParams({
+    publication_id: id, supplier_key: contrato.supplier_key, category_key: contrato.category_key,
+    year: contrato.validity_start_date.slice(0, 4),
+  });
+  await page.goto(`/contratos?${recorte}#carteira`);
+  const carteira = page.getByRole('region', { name: 'Carteira', exact: true });
+  const nome = contrato.contract_name || contrato.contract_id;
+  const link = carteira.getByRole('link', { name: nome, exact: true });
+  await expect(link).toHaveCount(1);
+  await link.focus();
+  await expect(link).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(new RegExp(`/contratos/${chave}\\?`));
+  await expect(page.getByRole('heading', { name: nome, exact: true })).toBeVisible();
+  await expect(page.getByText('Publicação histórica')).toBeAttached();
+  await expect(page.getByText('Valor contratado', { exact: true }).locator('..').locator('strong'))
+    .toHaveAttribute('data-value', contrato.total_value);
+  const tabela = page.getByRole('table', { name: 'Histórico de eventos', exact: true });
+  await expect(tabela.locator('tbody tr')).toHaveCount(historico.items.length);
+  const ids = await tabela.locator('tbody th').allTextContents();
+  expect(ids).toEqual(historico.items.map(item => item.amendment_id));
+  expect(await page.locator('#conteudo').evaluate(no => no.scrollWidth <= no.clientWidth)).toBe(true);
+
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(page.getByRole('heading', { name: nome, exact: true })).toBeVisible();
+  await ativar(page.getByRole('link', { name: 'Voltar para Contratos', exact: true }));
+  expect(new URL(page.url()).search).toBe(`?${recorte}`);
+  expect(new URL(page.url()).hash).toBe('#carteira');
+  await expect(carteira).toBeFocused();
+  await expect(link).toBeVisible();
+});

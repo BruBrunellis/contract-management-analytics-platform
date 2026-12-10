@@ -41,7 +41,10 @@ export function ContractFilters({ publication, filtros, alterar, anos }: {
   const opcoes = [...new Set([ano, ...anos.map(String), publication.as_of_date.slice(0, 4)].filter(Boolean))]
     .sort((a, b) => Number(b) - Number(a));
 
-  return <Filters publication={publication} filtros={filtros} alterar={alterar}
+  return <Filters publication={publication} filtros={filtros} alterar={mudancas => {
+    if (mudancas.date_from === null && mudancas.date_to === null) definirEscolhendoPeriodo(false);
+    alterar(mudancas);
+  }}
     campos={{ escopo: true, fornecedor: true, corte: true }} limpar={CONTRACT_SUMMARY_FILTERS}>
     <label><span>Status do contrato</span>
       <select value={filtros.get('contract_status') ?? ''}

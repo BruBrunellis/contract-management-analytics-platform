@@ -13,7 +13,6 @@ export function usePagedQuery<T>(url: string, limite: number) {
 export function Pagination({ offset, limit, total, quantidade, irPara }: {
   offset: number; limit: number; total: number; quantidade: number; irPara: (novo: number) => void;
 }) {
-  if (total <= limit) return null;
   return <div className="pagination">
     <span>{offset + 1}–{offset + quantidade} de {total} registros</span>
     <button type="button" className="icon-button" aria-label="Página anterior" disabled={offset === 0}
