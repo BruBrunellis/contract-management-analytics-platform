@@ -1,4 +1,5 @@
 import { ArrowDownRight, ArrowUpRight, ChartNoAxesCombined } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { AnnualTreemap } from './AnnualTreemap';
 import { Chart } from './Chart';
 import { Filters } from './Filters';
@@ -21,7 +22,9 @@ function Montante({ valor, compacto = false }: { valor: Money; compacto?: boolea
   </span>;
 }
 
-function Carteira({ dados }: { dados: Dashboard }) {
+function Carteira({ dados, filtros }: { dados: Dashboard; filtros: URLSearchParams }) {
+  const atencao = new URLSearchParams(filtros);
+  atencao.delete('contract_status');
   const cards = [
     { titulo: 'Valor contratado', valor: dados.position.contracted_value },
     { titulo: 'Valor consumido', valor: dados.position.paid_value },
@@ -40,7 +43,9 @@ function Carteira({ dados }: { dados: Dashboard }) {
         </article>
       ))}
       <article className="kpi-card kpi-alert">
-        <h3>Contratos em atenção</h3>
+        <h3><Link to={{ pathname: '/contratos', search: atencao.toString(), hash: '#contratos-em-atencao' }}>
+          Contratos em atenção
+        </Link></h3>
         <strong>{integer(dados.action_count)}</strong>
         <span className="kpi-note">Vencidos ou a vencer em até 90 dias no snapshot</span>
       </article>
@@ -162,7 +167,7 @@ export default function CategoryDashboard({ publication, filtros, alterar }: {
     {estado.status === 'error' && <Mensagem tipo="error" titulo="Consulta indisponível"
       descricao={estado.message} acao={repetir} />}
     {dados && <>
-      <Carteira dados={dados} />
+      <Carteira dados={dados} filtros={filtros} />
       <Ano dados={dados} />
       <div className="chart-grid">
         <section className="card chart-card" aria-labelledby="spending-chart-title">

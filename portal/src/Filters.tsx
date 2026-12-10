@@ -1,4 +1,5 @@
 import { Building2, CalendarDays, FolderTree, SlidersHorizontal } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { apiUrl, CATEGORY_FILTERS, LEGACY_SCOPE_FILTERS, nomeEscopo, SCOPE_FILTERS, useCollection } from './api';
 import type { Category, Publication, Supplier } from './api';
 import { CategoryFilters } from './CategoryFilters';
@@ -34,13 +35,16 @@ interface Campos {
 }
 
 export function Filters({ publication, filtros, alterar, anos,
-  campos = { escopo: true, fornecedor: true, ano: true, corte: true }, categoriasMultiplas = true }: {
+  campos = { escopo: true, fornecedor: true, ano: true, corte: true }, categoriasMultiplas = true,
+  limpar = CATEGORY_FILTERS, children }: {
   publication: Publication;
   filtros: URLSearchParams;
   alterar: AlterarFiltros;
   anos?: number[];
   campos?: Campos;
   categoriasMultiplas?: boolean;
+  limpar?: readonly string[];
+  children?: ReactNode;
 }) {
   const id = publication.publication_id;
   const categorias = useCollection<Category>(campos.escopo ? apiUrl('categories', id) : null);
@@ -62,7 +66,7 @@ export function Filters({ publication, filtros, alterar, anos,
   const anoSelecionado = filtros.get('year') ?? String(anoReferencia);
   const anosDisponiveis = String(anoSelecionado) === String(anoReferencia)
     ? (anos ?? [anoReferencia]) : Array.from(new Set([Number(anoSelecionado), ...(anos ?? [anoReferencia])]));
-  const temFiltros = CATEGORY_FILTERS.some((key) => filtros.has(key));
+  const temFiltros = limpar.some((key) => filtros.has(key));
   const erro = [categorias, fornecedores].find(({ estado }) => estado.status === 'error');
 
   return (
@@ -70,7 +74,7 @@ export function Filters({ publication, filtros, alterar, anos,
       <div className="filter-heading">
         <h2 id="filters-title"><SlidersHorizontal size={17} /> Filtros</h2>
         <button className="text-button" type="button" disabled={!temFiltros}
-          onClick={() => alterar(Object.fromEntries(CATEGORY_FILTERS.map((campo) => [campo, null])))}>
+          onClick={() => alterar(Object.fromEntries(limpar.map((campo) => [campo, null])))}>
           Limpar filtros
         </button>
       </div>
@@ -135,6 +139,7 @@ export function Filters({ publication, filtros, alterar, anos,
           <input type="date" max={publication.as_of_date} value={filtros.get('cutoff_date') ?? publication.as_of_date}
             onChange={(evento) => alterar({ cutoff_date: evento.target.value || null })} />
         </label>}
+        {children}
       </div>
       {erro && <p className="filter-error" role="status">Não foi possível carregar as opções de filtro.{' '}
         <button type="button" className="text-button" onClick={() => erro.repetir()}>Tentar novamente</button>

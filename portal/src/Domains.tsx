@@ -1,10 +1,10 @@
 import { useState } from 'react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { Filters } from './Filters';
 import type { AlterarFiltros } from './Filters';
 import { Mensagem } from './Status';
-import { apiUrl, calendar, LEGACY_SCOPE_FILTERS, money, percent, SCOPE_FILTERS, useQuery } from './api';
-import type { Page, Publication } from './api';
+import { apiUrl, calendar, LEGACY_SCOPE_FILTERS, money, percent } from './api';
+import type { Publication } from './api';
+import { Pagination, usePagedQuery } from './Pagination';
 
 type Valor = string | number | boolean | null;
 type Registro = Record<string, Valor>;
@@ -20,18 +20,6 @@ interface Aba {
 }
 
 export const DOMINIOS = {
-  contratos: {
-    nome: 'Contratos',
-    abas: [
-      { nome: 'Carteira', api: 'contracts', fornecedor: true, categoria: true, data: true,
-        colunas: [['contract_name', 'Contrato'], ['supplier_legal_name', 'Fornecedor'],
-          ['contract_status', 'Status'], ['validity_end_date', 'Vigência final', 'date'],
-          ['total_value', 'Valor total', 'money'], ['balance_value', 'Saldo', 'money']] },
-      { nome: 'Renovações', api: 'renewals', fornecedor: true, categoria: true, data: true,
-        colunas: [['amendment_id', 'Aditamento'], ['amendment_type', 'Tipo'], ['contract_key', 'Contrato'],
-          ['validity_start_date', 'Início da vigência', 'date'], ['amendment_value', 'Valor', 'money']] },
-    ],
-  },
   spending: {
     nome: 'Spending',
     abas: [
@@ -95,11 +83,10 @@ function Tabela({ nome, colunas, dados }: { nome: string; colunas: Coluna[]; dad
   </div>;
 }
 
-function parametrosDaAba(aba: Aba, filtros: URLSearchParams, categoriasMultiplas: boolean) {
+function parametrosDaAba(aba: Aba, filtros: URLSearchParams) {
   const parametros = new URLSearchParams();
-  const escopo = categoriasMultiplas ? SCOPE_FILTERS : LEGACY_SCOPE_FILTERS;
   for (const campo of [
-    ...(aba.categoria ? escopo : []),
+    ...(aba.categoria ? LEGACY_SCOPE_FILTERS : []),
     ...(aba.fornecedor ? ['supplier_key', 'economic_group_key'] : []),
   ]) {
     for (const valor of filtros.getAll(campo)) {
@@ -121,19 +108,14 @@ export function Dominio({ dominio, publication, filtros, alterar }: {
   const definicao = DOMINIOS[dominio];
   const [aba, setAba] = useState(0);
   const abaAtual: Aba = definicao.abas[aba];
-  const categoriasMultiplas = dominio === 'contratos';
-  const parametros = parametrosDaAba(abaAtual, filtros, categoriasMultiplas);
-  const chave = `${publication.publication_id}:${abaAtual.api}:${parametros}`;
-  const [paginacao, definirPaginacao] = useState({ chave, offset: 0 });
-  const offset = paginacao.chave === chave ? paginacao.offset : 0;
-  parametros.set('offset', String(offset));
+  const parametros = parametrosDaAba(abaAtual, filtros);
   const url = apiUrl(abaAtual.api, publication.publication_id, parametros, [...parametros.keys()]);
-  const { estado, repetir } = useQuery<Page<Registro>>(url);
+  const { estado, repetir, offset, irPara } = usePagedQuery<Registro>(url, 25);
   return <>
     <header className="page-heading"><h1>{definicao.nome}</h1></header>
     {dominio !== 'qualidade' && <Filters publication={publication} filtros={filtros} alterar={alterar}
       campos={{ escopo: abaAtual.categoria, fornecedor: abaAtual.fornecedor, ano: abaAtual.data }}
-      categoriasMultiplas={categoriasMultiplas} />}
+      categoriasMultiplas={false} />}
     <section className="card panel">
       <div className="domain-tabs" aria-label="Consultas">
         {definicao.abas.map((item, indice) => (
@@ -146,18 +128,8 @@ export function Dominio({ dominio, publication, filtros, alterar }: {
         acao={repetir} />}
       {estado.status === 'ready' && (estado.data.items.length ? <>
         <Tabela nome={abaAtual.nome} dados={estado.data.items} colunas={abaAtual.colunas} />
-        <div className="pagination">
-          <span>{offset + 1}–{offset + estado.data.items.length} de {estado.data.total} registros</span>
-          <button type="button" className="icon-button" aria-label="Página anterior" disabled={offset === 0}
-            onClick={() => definirPaginacao({ chave, offset: Math.max(0, offset - estado.data.limit) })}>
-            <ChevronLeft size={18} />
-          </button>
-          <button type="button" className="icon-button" aria-label="Próxima página"
-            disabled={offset + estado.data.limit >= estado.data.total}
-            onClick={() => definirPaginacao({ chave, offset: offset + estado.data.limit })}>
-            <ChevronRight size={18} />
-          </button>
-        </div>
+        <Pagination offset={offset} limit={estado.data.limit} total={estado.data.total}
+          quantidade={estado.data.items.length} irPara={irPara} />
       </> : <Mensagem tipo="empty" titulo="Nenhum registro neste recorte" />)}
     </section>
   </>;

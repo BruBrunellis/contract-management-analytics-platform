@@ -272,6 +272,24 @@ tbody small { color: var(--muted); font-size: 10.5px; display: block; line-heigh
 .pagination { display: flex; gap: 9px; align-items: center; justify-content: flex-end; padding: 10px 14px;
   color: var(--muted); font-size: 12px; border-top: 1px solid var(--line); }
 
+.contract-period {
+  grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+  align-items: end; gap: 8px 13px; padding-top: 12px; border-top: 1px solid var(--line);
+}
+.contract-period button { justify-self: start; margin-left: 0; min-height: 38px; }
+.contract-period .filter-error { grid-column: 1 / -1; margin-top: 0; }
+.contract-metrics, .contract-flow .annual-values { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.contract-flow .annual-heading small { display: block; margin-top: 3px; font-size: 11px; white-space: normal; }
+.contract-panel { margin-bottom: 18px; scroll-margin-top: 14px; }
+.contract-table table { min-width: 680px; }
+.funding-counts {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px 12px;
+  margin: 0 16px 13px; padding: 10px 12px; background: var(--surface-muted); border-radius: 7px;
+}
+.funding-counts dt { font-size: 12px; color: var(--muted); }
+.funding-counts dd { margin: 3px 0 0; font-weight: 650; }
+.kpi-alert a { text-underline-offset: 3px; }
+
 .operations-layout {
   display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 16px;
 }
@@ -366,6 +384,10 @@ tbody small { color: var(--muted); font-size: 10.5px; display: block; line-heigh
   .content-width { padding: 22px 13px 35px; }
   .page-heading p { font-size: 13px; }
   .annual-values { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .contract-period { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .contract-metrics, .contract-flow .annual-values, .funding-counts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
   .annual-heading { width: fit-content; }
   .treemap-plot { height: 212px; margin-inline: 12px; }
   .comparison-body { grid-template-columns: 1fr; }
@@ -375,6 +397,7 @@ tbody small { color: var(--muted); font-size: 10.5px; display: block; line-heigh
   .comparison-body > div + div { border-left: 0; border-top: 1px solid var(--line); }
 }
 @media (max-width: 365px) {
+  .contract-period { grid-template-columns: minmax(0, 1fr); }
   .operation-fields { grid-template-columns: minmax(0, 1fr); }
   .filter-fields, .filter-fields.with-category-selection { grid-template-columns: minmax(0, 1fr); }
   .category-selection summary { margin-top: 0; }
