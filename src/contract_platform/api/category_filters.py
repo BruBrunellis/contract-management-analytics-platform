@@ -3,6 +3,17 @@
 from .analytics_models import RecorteCategorias
 
 
+def chaves_fornecedor(conexao, fornecedor, grupo):
+    if fornecedor is None and grupo is None:
+        return None
+    return [chave for chave, in conexao.execute(
+        """SELECT supplier_key FROM vw_suppliers
+           WHERE (?::VARCHAR IS NULL OR supplier_key = ?)
+             AND (?::VARCHAR IS NULL OR economic_group_key = ?) ORDER BY supplier_key""",
+        [fornecedor, fornecedor, grupo, grupo],
+    ).fetchall()]
+
+
 def predicados_categoria(filtros: RecorteCategorias):
     legados = (
         ("category_macro_group", filtros.macro_group),

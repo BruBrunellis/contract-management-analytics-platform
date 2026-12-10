@@ -4,7 +4,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, PlainSerializer, model_validator
 
 from .models import Id, IdGlobal
 
@@ -14,6 +14,31 @@ def _formatar_dinheiro(valor: Decimal) -> str:
 
 
 Dinheiro = Annotated[Decimal, PlainSerializer(_formatar_dinheiro, return_type=str, when_used="json")]
+
+
+def _validar_meses(meses):
+    if meses not in {6, 12, 24, 36, 48}:
+        raise ValueError("A janela deve ter 6, 12, 24, 36 ou 48 meses.")
+    return meses
+
+
+MesesJanela = Annotated[int, AfterValidator(_validar_meses)]
+
+
+class Posicao(BaseModel):
+    contracted_value: Dinheiro | None
+    paid_value: Dinheiro | None
+    balance_value: Dinheiro | None
+
+
+class Janela(BaseModel):
+    current_start: date
+    current_end: date
+    previous_start: date
+    previous_end: date
+    current_contracted_value: Dinheiro | None
+    previous_contracted_value: Dinheiro | None
+    growth_ratio: float | None
 
 
 class Recorte(BaseModel):

@@ -6,11 +6,12 @@ from functools import lru_cache
 from typing import Annotated, Literal
 
 from fastapi import Query
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field
 
 from .analytics import _consultar, _linha
-from .analytics_models import Dinheiro, RecorteCategorias
-from .category_filters import predicados_categoria
+from .analytics_models import Dinheiro, Janela, MesesJanela, Posicao, RecorteCategorias
+from .category_filters import chaves_fornecedor, predicados_categoria
+from .contracts import EM_ATENCAO
 from .models import ErroResposta, Id, IdGlobal
 
 Escopo = Literal["category_macro_group", "category_group", "category_family", "category_name"]
@@ -20,20 +21,7 @@ class FiltrosCategoria(RecorteCategorias):
     economic_group_key: Id | None = None
     cutoff_date: date | None = None
     year: int | None = Field(default=None, ge=1, le=9999)
-    window_months: int = 12
-
-    @field_validator("window_months")
-    @classmethod
-    def validar_janela(cls, meses):
-        if meses not in {6, 12, 24, 36, 48}:
-            raise ValueError("A janela deve ter 6, 12, 24, 36 ou 48 meses.")
-        return meses
-
-
-class Posicao(BaseModel):
-    contracted_value: Dinheiro | None
-    paid_value: Dinheiro | None
-    balance_value: Dinheiro | None
+    window_months: MesesJanela = 12
 
 
 class Ano(BaseModel):
@@ -41,16 +29,6 @@ class Ano(BaseModel):
     paid_value: Dinheiro | None
     closing_balance: Dinheiro | None
     additional_value: Dinheiro | None
-
-
-class Janela(BaseModel):
-    current_start: date
-    current_end: date
-    previous_start: date
-    previous_end: date
-    current_contracted_value: Dinheiro | None
-    previous_contracted_value: Dinheiro | None
-    growth_ratio: float | None
 
 
 class MesSpending(BaseModel):
@@ -136,14 +114,7 @@ def _dimensoes(conexao, filtros, nivel):
         valores,
     ).fetchall()
     categorias = [chave for _, chaves in grupos for chave in chaves] if condicoes else None
-    fornecedores = None
-    if filtros.supplier_key or filtros.economic_group_key:
-        fornecedores = [chave for chave, in conexao.execute(
-            """SELECT supplier_key FROM vw_suppliers
-               WHERE (?::VARCHAR IS NULL OR supplier_key = ?)
-                 AND (?::VARCHAR IS NULL OR economic_group_key = ?) ORDER BY supplier_key""",
-            [filtros.supplier_key, filtros.supplier_key, filtros.economic_group_key, filtros.economic_group_key],
-        ).fetchall()]
+    fornecedores = chaves_fornecedor(conexao, filtros.supplier_key, filtros.economic_group_key)
     return fornecedores, categorias, grupos
 
 
@@ -254,8 +225,8 @@ def _calcular(catalogo, filtros):
             [inicio, fim, *selecionados, inicio, fim],
         )
         atencao, = conexao.execute(
-            """SELECT count(*) FROM metric_contract_expiry(?::VARCHAR[], ?::VARCHAR[])
-               WHERE expiry_status IN ('expired', 'expires_in_30_days', 'expires_in_60_days', 'expires_in_90_days')""",
+            f"""SELECT count(*) FROM metric_contract_expiry(?::VARCHAR[], ?::VARCHAR[])
+                WHERE {EM_ATENCAO}""",
             selecionados,
         ).fetchone()
         escopos = [dict(name=nome, **_posicao(conexao, corte, fornecedores, chaves)) for nome, chaves in grupos]

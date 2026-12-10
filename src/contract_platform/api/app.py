@@ -27,6 +27,7 @@ from ..operations import Operacoes, diagnosticar
 from ..update_raw import RawUpdateConfig
 from .analytics import registrar_consultas
 from .category import registrar_categoria
+from .contracts import registrar_contratos
 from .models import (
     Atualizar,
     Cenario,
@@ -341,6 +342,7 @@ def criar_app(*, root=None, token=None, iniciar_executor=True, portal_dir=None):
 
     registrar_consultas(app, catalogo)
     registrar_categoria(app, catalogo)
+    registrar_contratos(app, catalogo)
     if portal_dir is not None:
         registrar_portal(app, portal_dir)
     return app
