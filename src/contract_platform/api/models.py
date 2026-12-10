@@ -11,6 +11,7 @@ from ..etl_steps import ETAPAS
 
 Id = Annotated[str, Field(min_length=1, max_length=150), AfterValidator(validar_id)]
 IdGlobal = Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]
+Fingerprint = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 JobStatus = Literal["queued", "running", "succeeded", "failed", "interrupted"]
 
 
@@ -91,6 +92,20 @@ class JobAceito(BaseModel):
     status: JobStatus
 
 
+class Diagnostico(BaseModel):
+    python: str
+    platform: str
+    timezone: str
+    data_root_exists: bool
+    data_root_writable: bool
+    catalog_exists: bool
+    catalog_error: bool
+    packages: dict[str, str | None]
+    analytics_sql_files: int
+    active_publication: IdGlobal | None
+    worker: Literal["disabled", "running", "stopped"]
+
+
 class Solicitacao(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -127,11 +142,34 @@ def _validar_etapa(nome):
     return nome
 
 
-class Etapas(Selecao):
-    operation: Literal["stages"]
+class PreviaEtapas(Selecao):
     stages: Annotated[list[Annotated[str, AfterValidator(_validar_etapa)]], Field(min_length=1)]
     reuse_run_id: Id | None = None
-    expected_plan: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")] | None = None
+
+
+class Etapas(PreviaEtapas):
+    operation: Literal["stages"]
+    expected_plan: Fingerprint | None = None
+
+
+class OrigemEtapa(BaseModel):
+    pipeline_run_id: Id
+    manifest_sha256: Fingerprint
+
+
+class PassoPlano(BaseModel):
+    stage: str
+    dependencies: list[str]
+    action: Literal["reuse", "execute"]
+    reason: str
+    origin: OrigemEtapa | None
+
+
+class PlanoEtapas(BaseModel):
+    targets: list[str]
+    reuse_run_id: Id | None
+    steps: list[PassoPlano]
+    fingerprint: Fingerprint
 
 
 class Importar(Solicitacao):

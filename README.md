@@ -161,6 +161,14 @@ A submissão retorna HTTP 202 e o endereço do job no cabeçalho `Location`.
 O executor usa a mesma fila da CLI. O status do job mostra etapas, erros
 e caminhos de evidências relativos à raiz de dados.
 
+`GET /api/operations/stages` lista as etapas disponíveis.
+`POST /api/operations/stage-plan` recebe `scenario_id`, `snapshot_id`,
+`stages` e, opcionalmente, `reuse_run_id`. A prévia usa o mesmo token e
+origem de uma submissão, retorna dependências, ações e `fingerprint`, e
+pode ser vinculada ao job de etapas pelo campo `expected_plan`.
+`GET /api/operations/diagnostics` resume o estado do catálogo, do executor
+e das dependências do ambiente local.
+
 ### Abrir o portal de análise
 
 Com Node.js 22.12 ou posterior, instale e compile o portal a partir da raiz
@@ -178,6 +186,18 @@ A publicação selecionada, o cenário e a data do snapshot aparecem no
 cabeçalho. A posição acumulada e o valor por escopo seguem a data de corte.
 Os cards anuais, o spending mensal e o ranking de fornecedores seguem o ano
 selecionado. A comparação móvel usa a data do snapshot como fim da janela.
+
+Na página **Dados e execuções**, use o token exibido no terminal ou definido
+em `CONTRACT_PLATFORM_API_TOKEN`. Para começar com o catálogo vazio, execute
+**Criar cenário e preparar dashboard**. Para atualizar a publicação, escolha
+um cenário e snapshot e use **Atualizar e publicar**. Para reexecutar o ETL
+sobre o mesmo RAW, use **Processar e publicar snapshot**. As etapas reais
+aparecem no detalhe da execução. Quando o job aprova uma publicação, use
+**Abrir publicação** para carregar a versão resultante.
+
+Se a resposta da submissão se perder, volte a **Dados e execuções** na mesma
+aba e use **Retomar submissão**. O navegador reapresenta o mesmo pedido, com a
+mesma chave. Recarregar a página exige informar novamente o token.
 
 Os gráficos usam Chart.js com os controladores de linha e barra, tooltips
 e botões de série. Cada gráfico oferece uma tabela de dados acessível por

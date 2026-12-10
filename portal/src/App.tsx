@@ -2,9 +2,10 @@ import {
   CalendarDays, ChevronDown, Database, FileText, LayoutDashboard, Menu, ShieldCheck,
   UsersRound, WalletCards, X,
 } from 'lucide-react';
-import { lazy, Suspense, useEffect, useRef } from 'react';
-import { NavLink, Navigate, Route, Routes, useLocation, useSearchParams } from 'react-router-dom';
-import { Dominio, Execucoes } from './Domains';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { Dominio } from './Domains';
+import { Execucoes } from './Execucoes';
 import { Mensagem } from './Status';
 import { calendar, useQuery } from './api';
 import type { Publication } from './api';
@@ -38,7 +39,9 @@ function Navegacao({ search, fechar }: { search: string; fechar?: () => void }) 
 
 export function App() {
   const localizacao = useLocation();
+  const navegar = useNavigate();
   const [filtros, definirFiltros] = useSearchParams();
+  const [operationToken, setOperationToken] = useState('');
   const { estado, repetir } = useQuery<Publication[]>('/api/publications');
   const publicacoes = estado.status === 'ready' ? estado.data : [];
   const ativa = publicacoes.find((item) => item.active);
@@ -87,6 +90,15 @@ export function App() {
     alterar({ publication_id, cutoff_date: pub && corte && corte <= pub.as_of_date ? corte : null });
   }
 
+  function abrirPublicacao(publicacao: Publication) {
+    const parametros = new URLSearchParams(filtros);
+    const corte = parametros.get('cutoff_date');
+    if (corte && corte > publicacao.as_of_date) parametros.delete('cutoff_date');
+    parametros.set('publication_id', publicacao.publication_id);
+    repetir();
+    navegar({ pathname: '/categorias', search: parametros.toString() });
+  }
+
   const mensagem = estado.status === 'error'
     ? <Mensagem tipo="error" titulo="Publicações indisponíveis" descricao={estado.message} acao={repetir} />
     : estado.status === 'loading' || (!id && ativa)
@@ -94,8 +106,10 @@ export function App() {
       : id
         ? <Mensagem tipo="error" titulo="Publicação indisponível"
           descricao="Selecione uma publicação do catálogo para continuar." acao={repetir} />
-        : <Mensagem tipo="empty" titulo="Nenhuma publicação ativa"
-          descricao="Escolha uma versão publicada ou gere uma publicação pela CLI." acao={repetir} />;
+        : <div className="message-panel empty">
+          <strong>Nenhuma publicação ativa</strong>
+          <Link to={{ pathname: '/dados-e-execucoes', search: localizacao.search }}>Abrir Dados e execuções</Link>
+        </div>;
 
   return <div className="shell">
     <a className="skip-link" href="#conteudo">Ir para o conteúdo</a>
@@ -143,7 +157,9 @@ export function App() {
               ? <Suspense fallback={<Mensagem tipo="loading" titulo="Carregando Visão de Categoria" />}>
                 <CategoryDashboard publication={selecionada} filtros={filtros} alterar={alterar} />
               </Suspense> : mensagem} />
-            <Route path="/dados-e-execucoes" element={<Execucoes />} />
+            <Route path="/dados-e-execucoes" element={<Execucoes activePublication={ativa}
+              token={operationToken} setToken={setOperationToken} refreshPublications={repetir}
+              openPublication={abrirPublicacao} />} />
             {(['contratos', 'spending', 'fornecedores', 'qualidade'] as const).map((dominio) => (
               <Route key={dominio} path={`/${dominio}`} element={selecionada
                 ? <Dominio key={dominio} dominio={dominio} publication={selecionada} filtros={filtros} alterar={alterar} />

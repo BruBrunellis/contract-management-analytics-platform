@@ -17,8 +17,8 @@ from .run_etl import preparar_etl
 from .update_raw import validar_config as validar_atualizacao
 
 
-def diagnosticar():
-    catalogo = Catalog(somente_leitura=True)
+def diagnosticar(root=None):
+    catalogo = Catalog(root, somente_leitura=True)
     bibliotecas = {}
     for nome in ("contract-platform", "duckdb", "pandas", "pyarrow"):
         try:
@@ -28,7 +28,9 @@ def diagnosticar():
     ativa = None
     if catalogo.database.is_file():
         try:
-            ativa = catalogo.publicacao_ativa()["publication_id"]
+            publicacao_id = catalogo.id_publicacao_ativa()
+            if publicacao_id is not None:
+                ativa = catalogo.publicacao(publicacao_id)["publication_id"]
         except (CatalogError, OSError, sqlite3.Error) as erro:
             ativa = {"error": str(erro)}
     raiz = catalogo.paths.root

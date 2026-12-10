@@ -2,9 +2,11 @@ from time import monotonic, sleep
 
 from fastapi.testclient import TestClient
 
+from contract_platform import cli
 from contract_platform.api.app import criar_app
 from contract_platform.catalog import Catalog
-from contract_platform.jobs import lock_de_escrita
+from contract_platform.jobs import JobQueue, lock_de_escrita
+from contract_platform.operations import Operacoes
 
 BASE = "http://127.0.0.1:8000"
 CREDENCIAIS = {"X-Operation-Token": "teste-local", "Origin": BASE, "Idempotency-Key": "primeira"}
@@ -24,7 +26,7 @@ def _aguardar(cliente, caminho):
     raise AssertionError(f"Job pendente: {caminho}")
 
 
-def test_jobs_idempotentes_progresso_e_falha_do_worker(tmp_path):
+def test_jobs_idempotentes_progresso_e_falha_do_worker(tmp_path, monkeypatch):
     app = criar_app(root=tmp_path, token=CREDENCIAIS["X-Operation-Token"])
     catalogo = Catalog(tmp_path)
     with TestClient(app, base_url=BASE, client=("127.0.0.1", 12345)) as cliente:
@@ -59,6 +61,70 @@ def test_jobs_idempotentes_progresso_e_falha_do_worker(tmp_path):
         assert falha["steps"][-1]["stage"] == "check_scenario"
         assert falha["steps"][-1]["artifacts"]["raw_scenario_dir"] == "1.raw/aquisicoes"
 
+        selecao = {"scenario_id": snapshot["scenario_id"], "snapshot_id": snapshot["snapshot_id"]}
+        argumentos = ["--scenario-id", selecao["scenario_id"], "--snapshot-id", selecao["snapshot_id"]]
+        etapas = selecao | {"stages": ["stg_pagamentos"]}
+        parser = cli.criar_parser()
+        operacoes = Operacoes(JobQueue(catalogo))
+        previa_cli = cli._pipeline(operacoes, parser.parse_args([
+            "pipeline", "stages", *argumentos, "--stage", "stg_pagamentos", "--plan",
+        ]))
+        previa = cliente.post("/api/operations/stage-plan", json=etapas, headers=CREDENCIAIS)
+        assert previa.status_code == 200, previa.text
+        plano = previa.json()
+        assert plano["fingerprint"] == previa_cli["fingerprint"]
+        assert [passo["stage"] for passo in plano["steps"]] == [
+            passo["stage"] for passo in previa_cli["steps"]
+        ]
+        assert len(cliente.get("/api/jobs").json()) == 2
+        assert cliente.post("/api/operations/stage-plan", json=etapas | {"stages": ["shell"]},
+                            headers=CREDENCIAIS).status_code == 422
+
+        criacao = {**CRIACAO, "scenario_id": "outro"}
+        criar = ["data", "create", "--scenario-id", "outro", "--qtd-empresas", "20",
+                 "--as-of", CRIACAO["as_of_date"], "--seed", "42"]
+        atualizacao = selecao | {"as_of_date": "2026-08-30", "seed": 43}
+        atualizar = ["data", "update", *argumentos, "--as-of", "2026-08-30", "--seed", "43"]
+        desatualizado = "0" * 64
+        casos = [
+            (criar, criacao),
+            ([*criar, "--prepare"], criacao | {"operation": "create_dashboard"}),
+            (atualizar, atualizacao | {"operation": "update_raw"}),
+            ([*atualizar, "--process"], atualizacao | {"operation": "update_dashboard"}),
+            (["pipeline", "run", *argumentos], selecao | {"operation": "process"}),
+        ]
+        monkeypatch.setattr(cli, "acompanhar", lambda _, job_id: job_id)
+        with lock_de_escrita(catalogo) as livre:
+            assert livre
+            args = parser.parse_args([
+                "pipeline", "stages", *argumentos, "--stage", "stg_pagamentos",
+                "--expect-plan", desatualizado, "--idempotency-key", "stages",
+            ])
+            job_id = cli._pipeline(operacoes, args)
+            resposta = cliente.post(
+                "/api/jobs", json=etapas | {"operation": "stages", "expected_plan": desatualizado},
+                headers=CREDENCIAIS | {"Idempotency-Key": "stages"},
+            )
+            assert resposta.status_code == 202, resposta.text
+            assert resposta.json()["job_id"] == job_id
+
+        falha_plano = _aguardar(cliente, resposta.headers["Location"])
+        assert falha_plano["status"] == "failed"
+        assert falha_plano["stage"] == "plan_etl"
+
+    app_sem_executor = criar_app(root=tmp_path, token=CREDENCIAIS["X-Operation-Token"], iniciar_executor=False)
+    with TestClient(app_sem_executor, base_url=BASE, client=("127.0.0.1", 12345)) as cliente:
+        for comando, pedido in casos:
+            chave = pedido["operation"]
+            args = parser.parse_args([*comando, "--idempotency-key", chave])
+            despachar = cli._dados if args.grupo == "data" else cli._pipeline
+            job_id = despachar(operacoes, args)
+            resposta = cliente.post(
+                "/api/jobs", json=pedido, headers=CREDENCIAIS | {"Idempotency-Key": chave},
+            )
+            assert resposta.status_code == 202, resposta.text
+            assert resposta.json()["job_id"] == job_id
+
 
 def test_rejeita_acesso_de_rede_origem_token_e_ids_com_caminho(tmp_path):
     app = criar_app(root=tmp_path, token=CREDENCIAIS["X-Operation-Token"], iniciar_executor=False)
@@ -76,6 +142,17 @@ def test_rejeita_acesso_de_rede_origem_token_e_ids_com_caminho(tmp_path):
         assert arquivo.status_code == 422
         assert cliente.get("/api/jobs").json() == []
         assert cliente.get("/api/publications/active").status_code == 404
+        assert "stg_pagamentos" in cliente.get("/api/operations/stages").json()
+        diagnostico = cliente.get("/api/operations/diagnostics").json()
+        assert diagnostico["worker"] == "disabled"
+        assert diagnostico["active_publication"] is None
+        assert not diagnostico["catalog_error"]
+        assert "data_root" not in diagnostico and "catalog" not in diagnostico
+        caminho_previa = "/api/operations/stage-plan"
+        assert cliente.post(caminho_previa, json={}).json()["error"]["code"] == "invalid_token"
+        assert cliente.post(caminho_previa, json={}, headers=CREDENCIAIS | {
+            "Origin": "http://localhost:9000",
+        }).json()["error"]["code"] == "invalid_origin"
         contrato = cliente.get("/openapi.json").json()
         submissao = contrato["paths"]["/api/jobs"]["post"]
         assert {"202", "403", "409", "422"} <= submissao["responses"].keys()

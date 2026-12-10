@@ -158,21 +158,3 @@ export function Dominio({ dominio, publication, filtros, alterar }: {
     </section>
   </>;
 }
-
-export function Execucoes() {
-  const { estado, repetir } = useQuery<Registro[]>('/api/jobs');
-  return <>
-    <header className="page-heading"><h1>Dados e execuções</h1><p>Histórico de processamento no catálogo local.</p></header>
-    <section className="card panel">
-      <div className="panel-heading"><h2>Histórico de jobs</h2></div>
-      {estado.status === 'loading' && <Mensagem tipo="loading" titulo="Carregando execuções" />}
-      {estado.status === 'error' && <Mensagem tipo="error" titulo="Histórico indisponível" descricao={estado.message}
-        acao={repetir} />}
-      {estado.status === 'ready' && (estado.data.length ? (
-        <Tabela nome="execuções" dados={estado.data} colunas={[
-          ['job_id', 'Job'], ['operation', 'Operação'], ['stage', 'Etapa'], ['status', 'Status'], ['queued_at', 'Enfileirado em', 'date'],
-        ]} />
-      ) : <Mensagem tipo="empty" titulo="Nenhuma execução registrada" />)}
-    </section>
-  </>;
-}
