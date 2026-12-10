@@ -60,6 +60,13 @@ export interface TopSupplier {
   active_dependency_ratio: number | null;
 }
 
+export type ScopeLevel = 'category_macro_group' | 'category_group' | 'category_family' | 'category_name';
+
+export interface AnnualTreemap {
+  level: ScopeLevel;
+  items: { name: string; contracted_value: Money }[];
+}
+
 export interface Dashboard {
   publication_id: string;
   as_of_date: string;
@@ -85,8 +92,9 @@ export interface Dashboard {
   spending_total: Money;
   action_count: number;
   monthly_spending: { month: string; amount: Money }[];
-  scope_level: 'category_macro_group' | 'category_group' | 'category_family' | 'category_name';
+  scope_level: ScopeLevel;
   scopes: (Position & { name: string })[];
+  annual_treemap: AnnualTreemap;
   top_contracts: TopContract[];
   top_suppliers: TopSupplier[];
 }

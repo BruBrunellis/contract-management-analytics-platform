@@ -24,6 +24,11 @@ export function Chart({ title, type, labels, series }: {
   useEffect(() => {
     if (!canvas.current || !temDados) return;
     const horizontal = type === 'bar';
+    const tema = getComputedStyle(canvas.current);
+    const tinta = tema.getPropertyValue('--ink').trim();
+    const secundario = tema.getPropertyValue('--muted').trim();
+    const linha = tema.getPropertyValue('--line').trim();
+    const papel = tema.getPropertyValue('--paper').trim();
     const grafico = new ChartJS(canvas.current, {
       type,
       data: {
@@ -38,7 +43,7 @@ export function Chart({ title, type, labels, series }: {
           maxBarThickness: 16,
           pointRadius: 3,
           pointHoverRadius: 5,
-          pointBackgroundColor: '#fff',
+          pointBackgroundColor: papel,
           pointBorderColor: serie.color,
           fill: !horizontal,
           spanGaps: false,
@@ -55,20 +60,20 @@ export function Chart({ title, type, labels, series }: {
         layout: { padding: { top: 12, right: 12 } },
         scales: {
           [horizontal ? 'x' : 'y']: {
-            ticks: { callback: (valor) => compactMoney(Number(valor)), color: '#627189', maxTicksLimit: 6 },
-            grid: { color: '#e9eef6' },
+            ticks: { callback: (valor) => compactMoney(Number(valor)), color: secundario, maxTicksLimit: 6 },
+            grid: { color: linha },
             border: { display: false },
             beginAtZero: true,
           },
           [horizontal ? 'y' : 'x']: {
-            ticks: { color: '#536079', maxRotation: 0, autoSkip: !horizontal, padding: 7 },
+            ticks: { color: secundario, maxRotation: 0, autoSkip: !horizontal, padding: 7 },
             grid: { display: false },
             border: { display: false },
           },
         },
         plugins: {
           tooltip: {
-            backgroundColor: '#182943',
+            backgroundColor: tinta,
             padding: 12,
             callbacks: {
               label: (item) => `${item.dataset.label}: ${money(horizontal ? item.parsed.x : item.parsed.y)}`,

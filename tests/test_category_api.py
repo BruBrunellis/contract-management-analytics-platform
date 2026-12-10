@@ -11,6 +11,16 @@ from contract_platform.jobs import JobQueue
 from contract_platform.operations import Operacoes
 
 
+def _reconciliar_mosaico(dados, nivel):
+    mosaico = dados["annual_treemap"]
+    assert mosaico["level"] == nivel
+    valores = [Decimal(item["contracted_value"]) for item in mosaico["items"]
+               if item["contracted_value"] is not None]
+    total = dados["annual"]["contracted_value"]
+    assert (Decimal(total) if total is not None else None) == (sum(valores) if valores else None)
+    return mosaico["items"]
+
+
 def test_visao_categoria_reconcilia_posicao_ano_spending_e_filtros(tmp_path):
     catalogo = Catalog(tmp_path)
     operacoes = Operacoes(JobQueue(catalogo))
@@ -70,6 +80,17 @@ def test_visao_categoria_reconcilia_posicao_ano_spending_e_filtros(tmp_path):
                WHERE category_key IN (SELECT unnest(?::VARCHAR[])) ORDER BY contract_key""",
             [uniao],
         ).fetchall()
+        contratado_por_ano = conexao.execute(
+            """WITH eventos AS (
+                   SELECT category_name, year(validity_start_date) AS ano, original_value AS valor
+                   FROM vw_contracts
+                   UNION ALL
+                   SELECT c.category_name, year(r.validity_start_date), r.amendment_value
+                   FROM vw_renewals r JOIN vw_contracts c USING (contract_key)
+               )
+               SELECT ano, category_name, sum(valor) FROM eventos
+               WHERE ano IN (2025, 2026) GROUP BY ano, category_name""",
+        ).fetchall()
     with TestClient(app, base_url="http://127.0.0.1:8000", client=("127.0.0.1", 12345)) as cliente:
         filtro = {"publication_id": publication_id, "category_key": categoria,
                   "supplier_key": fornecedor, "cutoff_date": "2026-06-30", "year": 2026}
@@ -87,6 +108,15 @@ def test_visao_categoria_reconcilia_posicao_ano_spending_e_filtros(tmp_path):
         assert sum(Decimal(item["amount"]) for item in dados["monthly_spending"] if item["amount"] is not None) == gasto
         assert dados["comparison"]["current_end"] == "2026-07-30"
         assert dados["top_suppliers"][0]["supplier_key"] == fornecedor
+        _reconciliar_mosaico(dados, "category_name")
+        for ano in (2025, 2026):
+            valores_esperados = {nome: valor for periodo, nome, valor in contratado_por_ano if periodo == ano}
+            ano_api = cliente.get("/api/category-dashboard", params={"publication_id": publication_id, "year": ano})
+            assert ano_api.status_code == 200, ano_api.text
+            itens = _reconciliar_mosaico(ano_api.json(), "category_name")
+            valores_mosaico = {item["name"]: Decimal(item["contracted_value"]) for item in itens}
+            assert valores_mosaico == valores_esperados
+            assert list(valores_mosaico.values()) == sorted(valores_esperados.values(), reverse=True)
         agrupados = cliente.get("/api/contracts", params={
             "publication_id": publication_id, "macro_group": "sem-macrogrupo",
         })
@@ -98,6 +128,7 @@ def test_visao_categoria_reconcilia_posicao_ano_spending_e_filtros(tmp_path):
         assert vazio.status_code == 200, vazio.text
         assert vazio.json()["spending_total"] is None
         assert vazio.json()["top_contracts"] == []
+        assert _reconciliar_mosaico(vazio.json(), "category_name") == []
 
         recorte = {
             "publication_id": publication_id, "macro_group": macrogrupo,
@@ -108,6 +139,16 @@ def test_visao_categoria_reconcilia_posicao_ano_spending_e_filtros(tmp_path):
         resposta = cliente.get("/api/category-dashboard", params=recorte | {"supplier_key": fornecedor_opex})
         assert resposta.status_code == 200, resposta.text
         assert Decimal(resposta.json()["position"]["contracted_value"]) == posicao_uniao
+        _reconciliar_mosaico(resposta.json(), "category_name")
+        for filtros, nivel in (
+            ({}, "category_group"),
+            ({"category_groups": [f"{macrogrupo}/{grupo}"]}, "category_family"),
+        ):
+            por_nivel = cliente.get("/api/category-dashboard", params={
+                "publication_id": publication_id, "macro_group": macrogrupo, **filtros,
+            })
+            assert por_nivel.status_code == 200, por_nivel.text
+            assert _reconciliar_mosaico(por_nivel.json(), nivel)
         contratos = cliente.get("/api/contracts", params=recorte | {"limit": 100})
         assert contratos.status_code == 200, contratos.text
         assert contratos.json()["total"] == len(contratos_uniao)

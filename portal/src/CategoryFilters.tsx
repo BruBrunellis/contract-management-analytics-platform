@@ -1,4 +1,4 @@
-import { FolderTree } from 'lucide-react';
+import { ChevronDown, FolderTree } from 'lucide-react';
 import { CATEGORY_SELECTION_FILTERS, nomeEscopo } from './api';
 import type { Category } from './api';
 import type { AlterarFiltros } from './Filters';
@@ -115,6 +115,7 @@ export function CategoryFilters({ categorias, filtros, alterar, estado }: {
     }}>
       <summary>
         <span>Categorias</span><span>{quantidade ? `${quantidade} ${quantidade === 1 ? 'seleção' : 'seleções'}` : 'Todas'}</span>
+        <ChevronDown size={14} aria-hidden="true" />
       </summary>
       <div className="category-options">
         {pronto ? CATEGORY_SELECTION_FILTERS.map(campo => disponiveis[campo].size > 0 && (

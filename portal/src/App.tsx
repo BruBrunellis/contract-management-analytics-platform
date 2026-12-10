@@ -1,6 +1,6 @@
 import {
-  CalendarDays, ChevronDown, Database, FileText, LayoutDashboard, Menu, ShieldCheck,
-  UsersRound, WalletCards, X,
+  CalendarDays, ChevronDown, Database, DollarSign, FileText, LayoutDashboard, Menu, ShieldCheck,
+  UsersRound, X,
 } from 'lucide-react';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
@@ -16,7 +16,7 @@ const CategoryDashboard = lazy(() => import('./CategoryDashboard'));
 const navegacao = [
   { path: '/categorias', label: 'Visão de Categoria', icon: LayoutDashboard },
   { path: '/contratos', label: 'Contratos', icon: FileText },
-  { path: '/spending', label: 'Spending', icon: WalletCards },
+  { path: '/spending', label: 'Spending', icon: DollarSign },
   { path: '/fornecedores', label: 'Fornecedores', icon: UsersRound },
   { path: '/qualidade', label: 'Qualidade', icon: ShieldCheck },
   { path: '/dados-e-execucoes', label: 'Dados e execuções', icon: Database },
@@ -24,10 +24,7 @@ const navegacao = [
 
 function Navegacao({ search, fechar }: { search: string; fechar?: () => void }) {
   return <>
-    <div className="brand">
-      <span className="brand-mark"><LayoutDashboard size={21} /></span>
-      <span><strong>Contratos</strong><small>Inteligência analítica</small></span>
-    </div>
+    <div className="brand">Contratos</div>
     <nav aria-label="Navegação principal">
       {navegacao.map(({ path, label, icon: Icon }) => (
         <NavLink key={path} to={{ pathname: path, search }} onClick={fechar}>
@@ -124,8 +121,11 @@ export function App() {
     </dialog>
     <div className="work-area">
       <header className="workspace-header">
-        <button type="button" className="icon-button mobile-trigger" aria-label="Abrir navegação"
-          onClick={() => dialog.current?.showModal()}><Menu size={24} /></button>
+        <div className="mobile-heading">
+          <button type="button" className="icon-button" aria-label="Abrir navegação"
+            onClick={() => dialog.current?.showModal()}><Menu size={24} /></button>
+          <div className="brand">Contratos</div>
+        </div>
         <div className="header-context">
           {selecionada && <>
             <div className="context-date"><CalendarDays size={18} /><div><small>Data do snapshot</small>

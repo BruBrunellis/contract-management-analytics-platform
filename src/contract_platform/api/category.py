@@ -62,6 +62,16 @@ class GrupoCategoria(Posicao):
     name: str
 
 
+class ValorAnualCategoria(BaseModel):
+    name: str
+    contracted_value: Dinheiro | None
+
+
+class MosaicoAnual(BaseModel):
+    level: Escopo
+    items: list[ValorAnualCategoria]
+
+
 class ContratoPrincipal(BaseModel):
     contract_id: str
     contract_name: str | None
@@ -96,6 +106,7 @@ class VisaoCategoria(BaseModel):
     monthly_spending: list[MesSpending]
     scope_level: Escopo
     scopes: list[GrupoCategoria]
+    annual_treemap: MosaicoAnual
     top_contracts: list[ContratoPrincipal]
     top_suppliers: list[FornecedorPrincipal]
 
@@ -145,6 +156,26 @@ def _posicao(conexao, corte, fornecedores, categorias):
     )
 
 
+def _mosaico_anual(conexao, nivel, fornecedores, categorias, ano):
+    identidade = {
+        "category_group": "d.category_macro_group",
+        "category_family": "d.category_macro_group, d.category_group",
+        "category_name": "d.category_key",
+    }[nivel]
+    itens = _linhas(
+        conexao,
+        f"""SELECT coalesce(d.{nivel}, 'Sem classificação') AS name,
+                   sum(e.event_value) AS contracted_value
+            FROM _metric_events(?::VARCHAR[], ?::VARCHAR[]) e
+            JOIN src_dim_category d USING (category_key)
+            WHERE e.event_kind <> 'payment' AND year(e.event_date) = ?
+            GROUP BY {identidade}, d.{nivel}
+            ORDER BY contracted_value DESC NULLS LAST, name, {identidade}""",
+        [fornecedores, categorias, ano],
+    )
+    return MosaicoAnual(level=nivel, items=itens)
+
+
 def _principais_contratos(conexao, fornecedores, categorias):
     return _linhas(
         conexao,
@@ -188,6 +219,7 @@ def _calcular(catalogo, filtros):
         anos = {ano, referencia.year}
         anos.update(row[0] for row in conexao.execute("SELECT fiscal_year FROM _metric_years(NULL)").fetchall())
         nivel = _escopo(filtros)
+        nivel_mosaico = "category_name" if nivel == "category_macro_group" else nivel
         fornecedores, categorias, grupos = _dimensoes(conexao, filtros, nivel)
         selecionados = [fornecedores, categorias]
         posicao = _posicao(conexao, corte, *selecionados)
@@ -229,13 +261,15 @@ def _calcular(catalogo, filtros):
         escopos = [dict(name=nome, **_posicao(conexao, corte, fornecedores, chaves)) for nome, chaves in grupos]
         escopos.sort(key=lambda grupo: (grupo["contracted_value"] is None,
                                         -(grupo["contracted_value"] or Decimal(0)), grupo["name"]))
+        mosaico = _mosaico_anual(conexao, nivel_mosaico, *selecionados, ano)
         contratos = _principais_contratos(conexao, *selecionados)
         ranking = _principais_fornecedores(conexao, inicio, fim, *selecionados)
     return VisaoCategoria(
         publication_id=filtros.publication_id, as_of_date=referencia, cutoff_date=corte, year=ano,
         years=sorted(anos, reverse=True), position=posicao, annual=anual, comparison=comparacao,
         spending_total=total, action_count=atencao, monthly_spending=meses,
-        scope_level=nivel, scopes=escopos, top_contracts=contratos, top_suppliers=ranking,
+        scope_level=nivel, scopes=escopos, annual_treemap=mosaico,
+        top_contracts=contratos, top_suppliers=ranking,
     )
 
 

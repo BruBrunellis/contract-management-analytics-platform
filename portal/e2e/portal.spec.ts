@@ -24,6 +24,31 @@ test('reconcilia a carteira com a API e preserva filtros ao navegar e ao recarre
   await page.keyboard.press('Enter');
   await expect(page.getByRole('table', { name: 'Evolução de gastos, em reais' })).toBeVisible();
 
+  const mosaico = page.getByRole('region', { name: 'Valor contratado no ano', exact: true });
+  await expect(mosaico.getByRole('img', { name: /Mosaico proporcional/ })).toBeVisible();
+  await expect(mosaico).toContainText('Categorias · 2026');
+  const abrirMosaico = mosaico.getByText('Ver dados do mosaico', { exact: true });
+  await abrirMosaico.focus();
+  await page.keyboard.press('Enter');
+  const tabelaMosaico = mosaico.getByRole('table', { name: 'Valor contratado no ano, em reais' });
+  await expect(tabelaMosaico).toBeVisible();
+  const valores = await tabelaMosaico.locator('tbody td[data-value]').evaluateAll(
+    celulas => celulas.map(celula => celula.getAttribute('data-value')),
+  );
+  expect(valores).toEqual(snapshot.annual_treemap.items.map(
+    (item: { contracted_value: string | null }) => item.contracted_value,
+  ).filter((valor: string | null) => valor !== null));
+  const titulos = await page.locator('main h2').allTextContents();
+  expect(titulos.slice(titulos.indexOf('Valor por escopo'), titulos.indexOf('Comparação móvel') + 1))
+    .toEqual(['Valor por escopo', 'Valor contratado no ano', 'Comparação móvel']);
+  const fonte = await page.getByRole('heading', { name: 'Visão de Categoria' }).evaluate(async titulo => {
+    const familia = getComputedStyle(titulo).fontFamily;
+    const faces = await document.fonts.load('650 32px "Source Serif 4 Variable"');
+    return { familia, carregada: faces.some(face => face.status === 'loaded') };
+  });
+  expect(fonte.familia).toContain('Source Serif 4 Variable');
+  expect(fonte.carregada).toBe(true);
+
   const escopo = page.getByRole('combobox', { name: 'Escopo', exact: true });
   await expect(escopo).toBeEnabled();
   await escopo.selectOption('opex_focused');
@@ -41,6 +66,7 @@ test('reconcilia a carteira com a API e preserva filtros ao navegar e ao recarre
   await ativar(abrirCategorias);
   await page.getByRole('combobox', { name: 'Ano de análise', exact: true }).selectOption('2025');
   await expect(page.getByRole('heading', { name: 'Visão de 2025' })).toBeVisible();
+  await expect(mosaico).toContainText('Categorias · 2025');
   const recorte = new URL(page.url()).search;
   const parametros = new URLSearchParams(recorte);
   expect(parametros.get('macro_group')).toBe('opex_focused');
@@ -84,6 +110,7 @@ test('mantém a publicação histórica e permite navegação por teclado na tel
   await page.goto(`/categorias?${parametros}`);
   await expect(page.getByText('Publicação histórica')).toBeAttached();
   await expect(page.getByRole('heading', { name: 'Posição da carteira' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Valor contratado no ano', exact: true })).toBeVisible();
   const seletor = page.locator('.category-selection');
   const categorias = seletor.locator('summary');
   await ativar(categorias);
@@ -104,6 +131,7 @@ test('mantém a publicação histórica e permite navegação por teclado na tel
   await expect(abrir).toBeFocused();
   await page.keyboard.press('Enter');
   const link = menu.getByRole('link', { name: 'Spending', exact: true });
+  await expect(link.locator('svg.lucide-dollar-sign')).toHaveCount(1);
   await link.focus();
   await page.keyboard.press('Enter');
   await expect(menu).not.toBeVisible();

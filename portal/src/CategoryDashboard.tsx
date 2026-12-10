@@ -1,7 +1,5 @@
-import {
-  ArrowDownRight, ArrowUpRight, ChartNoAxesCombined, CircleDollarSign,
-  Clock3, FileText, WalletCards,
-} from 'lucide-react';
+import { ArrowDownRight, ArrowUpRight, ChartNoAxesCombined } from 'lucide-react';
+import { AnnualTreemap } from './AnnualTreemap';
 import { Chart } from './Chart';
 import { Filters } from './Filters';
 import type { AlterarFiltros } from './Filters';
@@ -9,8 +7,8 @@ import { Mensagem } from './Status';
 import { apiUrl, calendar, CATEGORY_FILTERS, compactMoney, integer, money, nomeEscopo, percent, useQuery } from './api';
 import type { Dashboard, Money, Publication } from './api';
 
-const azul = '#3564cf';
-const verde = '#07877e';
+const azul = '#365f83';
+const azulClaro = '#769bad';
 const escopos = {
   category_macro_group: 'Macrogrupos', category_group: 'Grupos',
   category_family: 'Famílias', category_name: 'Categorias',
@@ -25,9 +23,9 @@ function Montante({ valor, compacto = false }: { valor: Money; compacto?: boolea
 
 function Carteira({ dados }: { dados: Dashboard }) {
   const cards = [
-    { titulo: 'Valor contratado', valor: dados.position.contracted_value, icon: FileText, cor: 'blue' },
-    { titulo: 'Valor consumido', valor: dados.position.paid_value, icon: WalletCards, cor: 'mint' },
-    { titulo: 'Saldo contratual', valor: dados.position.balance_value, icon: CircleDollarSign, cor: 'violet' },
+    { titulo: 'Valor contratado', valor: dados.position.contracted_value },
+    { titulo: 'Valor consumido', valor: dados.position.paid_value },
+    { titulo: 'Saldo contratual', valor: dados.position.balance_value },
   ];
   return <section aria-labelledby="carteira-title">
     <div className="section-heading">
@@ -35,15 +33,13 @@ function Carteira({ dados }: { dados: Dashboard }) {
       <span>Até {calendar(dados.cutoff_date)}</span>
     </div>
     <div className="kpi-grid">
-      {cards.map(({ titulo, valor, icon: Icon, cor }) => (
+      {cards.map(({ titulo, valor }) => (
         <article className="kpi-card" key={titulo}>
-          <span className={`kpi-icon ${cor}`}><Icon size={19} /></span>
           <h3>{titulo}</h3>
           <strong data-value={valor ?? undefined}><Montante valor={valor} compacto /></strong>
         </article>
       ))}
-      <article className="kpi-card">
-        <span className="kpi-icon amber"><Clock3 size={19} /></span>
+      <article className="kpi-card kpi-alert">
         <h3>Contratos em atenção</h3>
         <strong>{integer(dados.action_count)}</strong>
         <span className="kpi-note">Vencidos ou a vencer em até 90 dias no snapshot</span>
@@ -185,10 +181,12 @@ export default function CategoryDashboard({ publication, filtros, alterar }: {
           <Chart type="bar" title="Valor por escopo" labels={dados.scopes.map(({ name }) => nomeEscopo(name))}
             series={[
               { label: 'Contratado', color: azul, values: dados.scopes.map(({ contracted_value }) => contracted_value) },
-              { label: 'Consumido', color: verde, values: dados.scopes.map(({ paid_value }) => paid_value) },
+              { label: 'Consumido', color: azulClaro, values: dados.scopes.map(({ paid_value }) => paid_value) },
             ]} />
         </section>
       </div>
+      <AnnualTreemap dados={dados.annual_treemap} nivel={escopos[dados.annual_treemap.level]}
+        ano={dados.year} total={dados.annual.contracted_value} />
       <Comparacao dados={dados} meses={filtros.get('window_months') ?? '12'} alterar={alterar} />
       <Rankings dados={dados} />
     </>}

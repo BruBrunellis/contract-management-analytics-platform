@@ -130,7 +130,7 @@ export function Filters({ publication, filtros, alterar, anos,
             }}
             onKeyDown={(evento) => { if (evento.key === 'Enter') evento.currentTarget.blur(); }} />}
         </label>}
-        {campos.corte && <label>
+        {campos.corte && <label className="filter-cutoff">
           <span><CalendarDays size={14} /> Data de corte da carteira</span>
           <input type="date" max={publication.as_of_date} value={filtros.get('cutoff_date') ?? publication.as_of_date}
             onChange={(evento) => alterar({ cutoff_date: evento.target.value || null })} />

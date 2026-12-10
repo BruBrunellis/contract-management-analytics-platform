@@ -57,6 +57,13 @@ A união dessas seleções é resolvida na dimensão da publicação. Os parâme
 singulares `category_group`, `category_family` e `category_key` continuam
 aceitos e se aplicam como interseção.
 
+A Visão de Categoria retorna `annual_treemap` com o nível de agrupamento e
+o contratado no ano por item. A distribuição usa os mesmos eventos de
+contratação da métrica anual e o mesmo recorte de fornecedor e categorias.
+O mosaico abre por categoria. O filtro de macrogrupo ou de grupo permite
+exibir, respectivamente, grupos ou famílias do recorte. A tabela do mosaico
+mantém os valores integrais, inclusive os itens sem área positiva.
+
 | Macro | Parâmetros além dos filtros de chaves | Saída |
 |---|---|---|
 | `metric_contract_position` | `p_cutoff` com uma data inclusiva | Uma posição acumulada com valor original, aditamentos, contratado, pago e saldo. |
