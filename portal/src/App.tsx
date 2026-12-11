@@ -53,14 +53,16 @@ export function App() {
   const conteudo = useRef<HTMLElement>(null);
 
   useEffect(() => {
-    if (!id && ativa) {
+    // No primeiro uso, a atualização do catálogo pode terminar junto com o
+    // clique em "Abrir publicação". Só a página de análise precisa fixar o ID.
+    if (!id && ativa && localizacao.pathname !== '/dados-e-execucoes') {
       definirFiltros((anteriores) => {
         const parametros = new URLSearchParams(anteriores);
         parametros.set('publication_id', ativa.publication_id);
         return parametros;
       }, { replace: true });
     }
-  }, [id, ativa, definirFiltros]);
+  }, [id, ativa, definirFiltros, localizacao.pathname]);
   useEffect(() => {
     const atualizar = () => repetir();
     window.addEventListener('focus', atualizar);

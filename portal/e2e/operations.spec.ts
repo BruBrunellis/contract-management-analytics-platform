@@ -25,7 +25,8 @@ async function activate(control: Locator) {
 
 async function openResult(page: Page) {
   await expect(page.getByRole('status', { name: 'Estado da execução' })).toContainText('Concluído', { timeout: 90_000 });
-  await activate(page.getByRole('button', { name: 'Abrir publicação', exact: true }));
+  await page.getByRole('button', { name: 'Abrir publicação', exact: true }).click();
+  await expect(page).toHaveURL(/\/categorias\?.*publication_id=/);
   await expect(page.getByRole('heading', { name: 'Posição da carteira' })).toBeVisible();
   const id = publicationId(page);
   expect(id).toBeTruthy();
@@ -82,6 +83,10 @@ test('cria, atualiza e reprocessa pelo portal, recupera submissão e preserva a 
   await expect(resume).toBeVisible();
   await fill(token, 'portal-e2e');
   await activate(resume);
+  await expect(page.getByRole('main').getByText('Publicação ativa', { exact: true })).toBeVisible({
+    timeout: 90_000,
+  });
+  expect(publicationId(page)).toBeNull();
   const first = await openResult(page);
   expect(attempts).toHaveLength(2);
   expect(attempts[1]).toEqual(attempts[0]);
