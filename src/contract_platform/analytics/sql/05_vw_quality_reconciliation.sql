@@ -2,9 +2,11 @@ CREATE OR REPLACE VIEW vw_quality_reconciliation AS
 SELECT
     pipeline_run_id,
     source_snapshot_id,
+    CAST(layer AS VARCHAR) AS layer,
     entity,
     reconciliation_type,
     source_table,
+    CAST(target_table AS VARCHAR) AS target_table,
     curated_table,
     source_row_count,
     published_row_count,
@@ -12,9 +14,12 @@ SELECT
     match_rate,
     row_count_delta,
     source_monetary_total,
+    CAST(target_monetary_total AS VARCHAR) AS target_monetary_total,
     curated_monetary_total,
     exception_monetary_total,
     monetary_delta,
+    CAST(min_match_rate AS DOUBLE) AS min_match_rate,
+    CAST(financial_tolerance AS VARCHAR) AS financial_tolerance,
     status,
     failure_reasons
 FROM src_quality_reconciliation;

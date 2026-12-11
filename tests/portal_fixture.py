@@ -6,6 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import uvicorn
+from quality_fixture import executar_job, snapshot_com_rejeicoes
 
 from contract_platform.api.app import criar_app
 from contract_platform.catalog import Catalog
@@ -35,6 +36,10 @@ def main():
             job = fila.consultar(job_id)
             if job["status"] != "succeeded":
                 raise RuntimeError(job["error"])
+        raw, _ = snapshot_com_rejeicoes(fila.catalogo.paths.raw)
+        reprovado = executar_job(fila, "run_etl", {"raw_manifest_path": str(raw)}, min_curated_match_rate=1.0)
+        if (reprovado["error"] or {}).get("type") != "CuratedQualityError":
+            raise RuntimeError(reprovado["error"])
         app = criar_app(root=tmp, iniciar_executor=False, portal_dir=portal_dir)
         uvicorn.run(app, host="127.0.0.1", port=int(sys.argv[1]), proxy_headers=False)
 

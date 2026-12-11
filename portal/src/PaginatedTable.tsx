@@ -9,16 +9,23 @@ export interface ColunaTabela<T> {
   numerica?: boolean;
 }
 
-export function PaginatedTable<T>({ url, nome, colunas, identificar, limite = 10 }: {
+export function PaginatedTable<T>({ url, nome, colunas, identificar, limite = 10, resumo, vazio }: {
   url: string; nome: string; colunas: ColunaTabela<T>[]; identificar: (item: T) => string; limite?: number;
+  resumo?: (total: number) => ReactNode;
+  vazio?: string;
 }) {
   const { estado, repetir, offset, irPara } = usePagedQuery<T>(url, limite);
   if (estado.status === 'loading') return <Mensagem tipo="loading" titulo="Carregando registros" />;
   if (estado.status === 'error') return <Mensagem tipo="error" titulo="Consulta indisponível"
     descricao={estado.message} acao={repetir} />;
   const pagina = estado.data;
-  if (!pagina.items.length) return <Mensagem tipo="empty" titulo="Nenhum registro neste recorte" />;
+  const cabecalho = resumo?.(pagina.total);
+  if (!pagina.items.length) return <>
+    {cabecalho}
+    <Mensagem tipo="empty" titulo={vazio ?? 'Nenhum registro neste recorte'} />
+  </>;
   return <>
+    {cabecalho}
     <div className="table-scroll paginated-table" tabIndex={0} role="region" aria-label={`Tabela de ${nome}`}>
       <table>
         <caption className="sr-only">{nome}</caption>

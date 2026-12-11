@@ -134,6 +134,13 @@ inclusivos. Os valores monetários são strings decimais com duas casas,
 as datas usam ISO 8601 e valores ausentes são `null`. Erros usam o objeto
 `error`, com código, mensagem e campos quando aplicável.
 
+Para qualidade, use `GET /api/quality/summary` com o ID da publicação para
+consultar o gate e as entidades disponíveis. `quality` e `quality/exceptions`
+aceitam `layer=staging|curated` e `entity`. Um job reprovado no gate pode ser
+consultado por `GET /api/jobs/{job_id}/quality`, com os mesmos sufixos
+`/summary` e `/exceptions`. Os resultados desse job são lidos pelo catálogo
+e mantêm o vínculo com a execução original. Veja [Qualidade do pipeline](docs/curated_quality.md).
+
 `POST /api/jobs` recebe o cabeçalho `X-Operation-Token`. Configure
 `CONTRACT_PLATFORM_API_TOKEN` antes de iniciar o servidor ou use o token
 gerado no terminal. Requisições com `Origin` precisam usar a origem do

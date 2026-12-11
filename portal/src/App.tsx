@@ -4,10 +4,10 @@ import {
 } from 'lucide-react';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { Dominio } from './Domains';
 import { ContractDetail } from './ContractDetail';
 import { Contracts } from './Contracts';
 import { Execucoes } from './Execucoes';
+import { Quality, QualityJob } from './Quality';
 import type { AlterarFiltros } from './Filters';
 import { Mensagem } from './Status';
 import { calendar, useQuery } from './api';
@@ -181,7 +181,8 @@ export function App() {
                 <Suppliers publication={selecionada} filtros={filtros} alterar={alterar} />
               </Suspense> : mensagem} />
             <Route path="/qualidade" element={selecionada
-              ? <Dominio dominio="qualidade" publication={selecionada} /> : mensagem} />
+              ? <Quality publicationId={selecionada.publication_id} /> : mensagem} />
+            <Route path="/qualidade/execucoes/:jobId" element={<QualityJob />} />
             <Route path="*" element={<Mensagem tipo="empty" titulo="Página não encontrada" />} />
           </Routes>
         </div>

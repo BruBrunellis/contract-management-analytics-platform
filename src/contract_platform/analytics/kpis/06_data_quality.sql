@@ -1,5 +1,6 @@
 -- KPI: qualidade do lote aprovado, preservando reconciliações e exceções explicitamente.
 SELECT
+    reconciliation.layer,
     reconciliation.entity,
     reconciliation.status,
     reconciliation.match_rate,
@@ -9,9 +10,9 @@ SELECT
     COALESCE(exceptions.exception_count, 0) AS exception_count
 FROM vw_quality_reconciliation AS reconciliation
 LEFT JOIN (
-    SELECT entity, COUNT(*) AS exception_count
+    SELECT layer, entity, COUNT(*) AS exception_count
     FROM vw_quality_exceptions
-    GROUP BY entity
+    GROUP BY layer, entity
 ) AS exceptions
-    ON reconciliation.entity = exceptions.entity
-ORDER BY reconciliation.status DESC, reconciliation.entity;
+    ON reconciliation.layer = exceptions.layer AND reconciliation.entity = exceptions.entity
+ORDER BY reconciliation.status DESC, reconciliation.layer, reconciliation.entity;

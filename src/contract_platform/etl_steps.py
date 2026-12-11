@@ -6,6 +6,9 @@ from datetime import date
 from functools import partial
 from pathlib import Path
 
+import pandas as pd
+import pyarrow.parquet as pq
+
 from .curated import (
     dim_calendario_categoria,
     dim_contratos_gastos,
@@ -102,12 +105,52 @@ def _risco_renovacao(caso):
 
 
 def _qualidade(caso):
+    evidencias = [_evidencia_staging(caso, nome, *controle) for nome, controle in CONTROLES_STAGING.items()]
     return reconciliacoes_curated.executar_reconciliacoes(
         caso.snapshot_id, caso.staging, caso.curated, caso.curated / "exceptions",
         caso.min_curated_match_rate, caso.financial_reconciliation_tolerance,
         pipeline_run_id=caso.pipeline_run_id, horizonte=caso.horizonte,
-        as_of_date=caso.data_referencia,
+        as_of_date=caso.data_referencia, evidencias_staging=evidencias,
     )
+
+
+CONTROLES_STAGING = {
+    "stg_empresas": ("cnpj", None, None),
+    "stg_homologacoes_risco": ("risk_assessment_id", None, None),
+    "stg_contratos": ("contract_id", None, None),
+    "stg_aditamentos": ("amendment_id", "amendment_value", stg_aditamentos.preparar_dataframe),
+    "stg_pagamentos": ("payment_id", "payment_value", stg_pagamentos.preparar_dataframe),
+}
+
+
+def _evidencia_staging(caso, nome, chave, coluna_monetaria, preparar_raw):
+    etapa = ETAPAS[nome]
+    fonte = etapa.entradas[0]
+    destino, rejeicoes = etapa.saidas
+    arquivo_destino, arquivo_rejeicoes = caso.caminho(destino), caso.caminho(rejeicoes)
+    colunas_excecoes = [chave, "validation_errors", "batch_id", *reconciliacoes_curated.COLUNAS_LINHAGEM]
+    if coluna_monetaria:
+        colunas_excecoes.append(coluna_monetaria)
+    excecoes = pd.read_parquet(arquivo_rejeicoes, columns=colunas_excecoes)
+    nome_fonte = fonte.removeprefix("raw/")
+    contagem_raw = caso.raw["sources"][nome_fonte].get("row_count")
+    totais = (None, None, None)
+    if preparar_raw is not None:
+        bruto = preparar_raw(caso.caminho(fonte), caso.data_referencia, caso.snapshot_id)
+        publicados = pd.read_parquet(arquivo_destino, columns=[coluna_monetaria])
+        totais = tuple(reconciliacoes_curated.total_monetario(tabela[coluna_monetaria])
+                       for tabela in (bruto, publicados, excecoes))
+    if contagem_raw is None:
+        contagem_raw = len(pd.read_csv(caso.caminho(fonte), usecols=[0]))
+    mapeamento = {
+        "entity": nome, "source": nome_fonte, "target": nome,
+        "exceptions": Path(rejeicoes).name, "business_key": chave,
+    }
+    controle = reconciliacoes_curated.reconciliar_contagens(
+        mapeamento, contagem_raw, pq.read_metadata(arquivo_destino).num_rows, len(excecoes), totais, layer="staging",
+    )
+    indice = reconciliacoes_curated.indexar_excecoes(mapeamento, excecoes, caso.snapshot_id, layer="staging")
+    return controle, indice
 
 
 ETAPAS = {
@@ -167,17 +210,17 @@ ETAPAS = {
          "curated/exceptions/fact_renewal_exceptions"),
         _risco_renovacao,
     ),
-    "quality": Etapa(
-        (
-            *(f"staging/{tabela}" for tabela in reconciliacoes_curated.COLUNAS_STAGING),
-            *(f"curated/{tabela}" for tabela in reconciliacoes_curated.COLUNAS_CURATED),
-            *(f"curated/exceptions/{item['exceptions']}"
-              for item in reconciliacoes_curated.MAPEAMENTOS_DIRETOS),
-        ),
-        ("curated/curated_reconciliation_report", "curated/curated_exception_index"),
-        _qualidade,
-    ),
 }
+ETAPAS["quality"] = Etapa(
+    (
+        *(ETAPAS[tabela].entradas[0] for tabela in CONTROLES_STAGING),
+        *(artefato for tabela in CONTROLES_STAGING for artefato in ETAPAS[tabela].saidas),
+        *(f"curated/{tabela}" for tabela in reconciliacoes_curated.COLUNAS_CURATED),
+        *(f"curated/exceptions/{item['exceptions']}" for item in reconciliacoes_curated.MAPEAMENTOS_DIRETOS),
+    ),
+    ("curated/curated_reconciliation_report", "curated/curated_exception_index"),
+    _qualidade,
+)
 
 
 def dependencias():

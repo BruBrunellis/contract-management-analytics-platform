@@ -6,7 +6,7 @@ import type { Page } from './api';
 export function usePagedQuery<T>(url: string, limite: number) {
   const [pagina, definirPagina] = useState({ url, offset: 0 });
   const offset = pagina.url === url ? pagina.offset : 0;
-  const query = useQuery<Page<T>>(`${url}&limit=${limite}&offset=${offset}`);
+  const query = useQuery<Page<T>>(`${url}${url.includes('?') ? '&' : '?'}limit=${limite}&offset=${offset}`);
   return { ...query, offset, irPara: (novo: number) => definirPagina({ url, offset: novo }) };
 }
 
