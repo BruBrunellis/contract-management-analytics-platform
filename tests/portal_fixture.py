@@ -1,11 +1,13 @@
 """Serve catálogos descartáveis para os testes de navegador do portal."""
 
+import json
 import sys
 from datetime import date
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import uvicorn
+from portal_matrix import calcular_matriz
 from quality_fixture import executar_job, snapshot_com_rejeicoes
 
 from contract_platform.api.app import criar_app
@@ -25,6 +27,7 @@ def main():
             return
         fila = JobQueue(Catalog(tmp))
         operacoes = Operacoes(fila)
+        matriz = {}
         for nome, referencia, seed in (
             ("Compras de junho", date(2026, 6, 30), 31),
             ("Compras corporativas", date(2026, 7, 30), 42),
@@ -36,6 +39,15 @@ def main():
             job = fila.consultar(job_id)
             if job["status"] != "succeeded":
                 raise RuntimeError(job["error"])
+            publicacao = job["outputs"]["publication_id"]
+            snapshot = fila.catalogo.snapshot(nome, job["outputs"]["snapshot_id"])
+            with fila.catalogo.conectar_publicacao(publicacao) as db:
+                matriz[publicacao] = calcular_matriz(
+                    db, referencia, snapshot["metadata"]["sources"]["pagamentos"]["row_count"],
+                )
+        destino = portal_dir.parents[1] / "build" / "portal-matrix.json"
+        destino.parent.mkdir(exist_ok=True)
+        destino.write_text(json.dumps(matriz, indent=2), encoding="utf-8")
         raw, _ = snapshot_com_rejeicoes(fila.catalogo.paths.raw)
         reprovado = executar_job(fila, "run_etl", {"raw_manifest_path": str(raw)}, min_curated_match_rate=1.0)
         if (reprovado["error"] or {}).get("type") != "CuratedQualityError":

@@ -107,7 +107,7 @@ function Rankings({ dados }: { dados: Dashboard }) {
         <p>Por valor total no snapshot</p></div></div>
       {dados.top_contracts.length === 0 ? <p className="empty">Sem contratos no escopo selecionado.</p> : (
         <div className="table-scroll" tabIndex={0} role="region" aria-label="Tabela dos principais contratos">
-          <table>
+          <table aria-labelledby="contracts-ranking">
             <thead><tr><th scope="col">Contrato</th><th scope="col" className="numeric">Valor total</th>
               <th scope="col" className="numeric">Saldo</th></tr></thead>
             <tbody>{dados.top_contracts.map((contrato) => (
@@ -133,7 +133,7 @@ function Rankings({ dados }: { dados: Dashboard }) {
         <p>Por pagamentos em {dados.year}</p></div></div>
       {dados.top_suppliers.length === 0 ? <p className="empty">Sem pagamentos no recorte selecionado.</p> : (
         <div className="table-scroll" tabIndex={0} role="region" aria-label="Tabela dos principais fornecedores">
-          <table>
+          <table aria-labelledby="suppliers-ranking">
             <thead><tr><th scope="col">Fornecedor</th><th scope="col" className="numeric">Pago</th>
               <th scope="col" className="numeric">Participação</th><th scope="col">Risco</th>
               <th scope="col" className="numeric">Dependência</th></tr></thead>

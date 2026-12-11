@@ -220,7 +220,9 @@ Para os testes de navegador, compile o portal, instale o Chromium do
 Playwright ou indique um Chrome local em `PORTAL_BROWSER`, e execute
 `npm --prefix portal run test:e2e`. `PORTAL_PYTHON` permite apontar para o
 interpretador do ambiente do projeto. Os testes criam publicações de
-referência em um diretório temporário e iniciam a API local.
+referência em um diretório temporário e iniciam a API local. A
+[validação integrada](docs/portal_validation.md) registra a matriz de métricas,
+as diferenças em relação ao PBIP, os testes de recuperação e os tempos medidos.
 
 ### Criar um cenário
 

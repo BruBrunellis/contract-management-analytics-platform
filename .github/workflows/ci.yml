@@ -10,6 +10,45 @@ permissions:
   contents: read
 
 jobs:
+  portal:
+    name: Portal (Chromium)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.12"
+          require-checksums: true
+          enable-cache: true
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: portal/package-lock.json
+      - run: uv sync --locked --python 3.14
+      - run: npm --prefix portal ci
+      - run: npm --prefix portal run build
+      - name: Install Chromium
+        working-directory: portal
+        run: npx playwright install --with-deps chromium
+      - name: Validate journeys and metric equivalence
+        env:
+          PORTAL_PYTHON: ${{ github.workspace }}/.venv/bin/python
+        run: npm --prefix portal run test:e2e -- --workers=1
+      - name: Save reference cases, screenshots and timings
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: portal-validation
+          path: |
+            build/portal-matrix.json
+            portal/test-results/
+          retention-days: 14
+
   python_tests:
     name: test (${{ matrix.os }}, ${{ matrix.python-version }})
     strategy:

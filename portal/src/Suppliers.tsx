@@ -28,7 +28,7 @@ function SupplierIndicators({ dados }: { dados: SupplierSummary }) {
           <p>Ponderada pelo valor anualizado dos contratos elegíveis</p></div></div>
         {dados.category_dependency.length ? <div className="table-scroll" tabIndex={0} role="region"
           aria-label="Tabela de dependência por categoria">
-          <table>
+          <table aria-labelledby="supplier-category-title">
             <thead><tr><th scope="col">Categoria</th><th scope="col" className="numeric">Contratos elegíveis</th>
               <th scope="col" className="numeric">Dependência</th></tr></thead>
             <tbody>{dados.category_dependency.map(item => <tr key={item.category_key}>
@@ -42,7 +42,8 @@ function SupplierIndicators({ dados }: { dados: SupplierSummary }) {
       <section className="card panel" aria-labelledby="supplier-scenario-title">
         <div className="panel-heading"><h2 id="supplier-scenario-title">Cenários financeiros</h2></div>
         {dados.scenarios.length ? <div className="table-scroll">
-          <table><thead><tr><th scope="col">Cenário</th><th scope="col" className="numeric">Fornecedores ativos</th></tr>
+          <table aria-labelledby="supplier-scenario-title">
+            <thead><tr><th scope="col">Cenário</th><th scope="col" className="numeric">Fornecedores ativos</th></tr>
           </thead><tbody>{dados.scenarios.map(item => <tr key={item.financial_scenario ?? ''}>
             <th scope="row">{item.financial_scenario ? nomeEscopo(item.financial_scenario) : 'Sem cenário'}</th>
             <td className="numeric">{integer(item.active_supplier_count)}</td>
