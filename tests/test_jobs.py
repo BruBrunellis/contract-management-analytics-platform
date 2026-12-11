@@ -1,14 +1,16 @@
 import os
 import subprocess
 import sys
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from time import monotonic, sleep
 
 import pytest
+from fastapi.testclient import TestClient
 
+from contract_platform.api.app import criar_app
 from contract_platform.catalog import Catalog, CatalogError
 from contract_platform.config import DATA_DIR_ENV
-from contract_platform.jobs import JobQueue
+from contract_platform.jobs import JobQueue, lock_de_escrita
 
 
 def argumentos_geracao(*extras):
@@ -91,6 +93,38 @@ fila.processar_proximo(executar)
     assert sucesso["steps"][0]["status"] == "succeeded"
     assert sucesso["outputs"]["snapshot_id"] == fila.catalogo.snapshots("cenario")[0]["snapshot_id"]
     assert len(fila.listar()) == 2
+
+
+def test_cli_e_api_disputam_a_mesma_criacao(tmp_path):
+    fila = JobQueue(Catalog(tmp_path))
+    app = criar_app(root=tmp_path, token="teste-local")
+    base = "http://127.0.0.1:8000"
+    comando = (
+        "-m", "contract_platform", "data", "create", "--scenario-id", "compras",
+        "--qtd-empresas", "20", "--as-of", "2026-07-30", "--seed", "42",
+        "--idempotency-key", "mesma-criacao",
+    )
+    with ExitStack() as recursos:
+        # Os dois executores só podem retirar o job após as duas submissões.
+        with lock_de_escrita(fila.catalogo) as livre:
+            assert livre
+            cliente = recursos.enter_context(TestClient(app, base_url=base, client=("127.0.0.1", 12345)))
+            terminal = recursos.enter_context(processo(tmp_path, *comando))
+            esperar(lambda: fila.listar(), terminal)
+            pendente, = fila.listar()
+            assert pendente["status"] == "queued"
+            resposta = cliente.post("/api/jobs", json={
+                "operation": "create_raw", "scenario_id": "compras",
+                "company_count": 20, "as_of_date": "2026-07-30", "seed": 42,
+            }, headers={"X-Operation-Token": "teste-local", "Idempotency-Key": "mesma-criacao"})
+            assert resposta.status_code == 202, resposta.text
+            assert resposta.json()["job_id"] == pendente["job_id"]
+        saida, _ = terminal.communicate(timeout=90)
+        assert terminal.returncode == 0, saida
+        job, = cliente.get("/api/jobs").json()
+        assert job["status"] == "succeeded"
+        assert f"Job: {job['job_id']}" in saida
+        assert len(cliente.get("/api/snapshots?scenario_id=compras").json()) == 1
 
 
 def test_falha_preserva_erro_e_permite_nova_tentativa(tmp_path):
