@@ -323,7 +323,8 @@ def banco_financeiro(banco):
     return banco
 
 
-def test_exposicao_anual_dependencia_ativa_e_contexto_financeiro(banco_financeiro):
+@pytest.fixture
+def banco_com_carteira(banco_financeiro):
     banco = banco_financeiro
     banco.execute(
         """
@@ -354,6 +355,11 @@ def test_exposicao_anual_dependencia_ativa_e_contexto_financeiro(banco_financeir
                ('P26', 'P', 2026, '2026-12-31', 1000, 0, 0, 'P');
         """
     )
+    return banco
+
+
+def test_exposicao_anual_dependencia_ativa_e_contexto_financeiro(banco_com_carteira):
+    banco = banco_com_carteira
     assert banco.execute(
         "SELECT annual_exposure_value, annual_dependency_ratio "
         "FROM metric_supplier_annual_exposure([2026], ['M'])"
@@ -399,6 +405,101 @@ def test_exposicao_anual_dependencia_ativa_e_contexto_financeiro(banco_financeir
     ).fetchone()
     assert history[:3] == (Decimal("5113.50"), 3500, Decimal("657.45"))
     assert history[3] == pytest.approx(657.45 / 5113.5)
+
+
+def test_portal_fornecedores_concilia_carteira_e_preserva_cnpj(banco_com_carteira, monkeypatch, tmp_path):
+    banco = banco_com_carteira
+    banco.execute(
+        """
+        ALTER TABLE vw_suppliers ADD COLUMN economic_group_legal_name VARCHAR;
+        ALTER TABLE vw_suppliers ADD COLUMN company_size VARCHAR;
+        UPDATE vw_suppliers SET supplier_cnpj = '12345678000195', economic_group_legal_name = 'Grupo União'
+            WHERE supplier_key = 'M';
+        UPDATE vw_suppliers SET supplier_cnpj = '12345678000276', economic_group_legal_name = 'Grupo União'
+            WHERE supplier_key = 'F';
+        INSERT INTO vw_suppliers (supplier_key, supplier_cnpj, supplier_legal_name, supplier_hierarchy)
+            VALUES ('S', '00000000000191', 'Sem contratos', 'Matriz');
+        INSERT INTO src_fact_supplier_financial (
+            financial_snapshot_key, supplier_key, financial_year, financial_period_calendar_key,
+            gross_revenue, total_cost, net_income
+        ) VALUES ('S26', 'S', 2026, '2026-12-31', 9000, 4000, 5000);
+        ALTER TABLE vw_contracts ADD COLUMN contract_id VARCHAR;
+        ALTER TABLE vw_contracts ADD COLUMN contract_name VARCHAR;
+        UPDATE vw_contracts SET contract_id = contract_key;
+        CREATE TABLE src_dim_category AS
+            SELECT DISTINCT category_key, category_group, category_family, category_macro_group
+            FROM vw_contracts;
+        INSERT INTO vw_rfi VALUES
+            ('M', '2026-07-10', 'AV-01', 'expirada', 'alto'),
+            ('M', '2026-07-10', 'AV-02', 'ativa', 'baixo');
+        ALTER TABLE vw_rfi ADD COLUMN expiration_date DATE;
+        ALTER TABLE vw_rfi ADD COLUMN homologation_result VARCHAR;
+        ALTER TABLE vw_rfi ADD COLUMN financial_risk VARCHAR;
+        ALTER TABLE vw_rfi ADD COLUMN labor_risk VARCHAR;
+        INSERT INTO vw_spending (payment_id, contract_key, payment_date, payment_value) VALUES
+            ('PM', 'M1', '2026-07-01', 40), ('PF', 'F1', '2026-07-01', 50),
+            ('P-invalido', 'sem-contrato', '2026-07-01', 99);
+        """
+    )
+    publication_id = "0123456789abcdef" * 2
+    monkeypatch.setattr(Catalog, "conectar_publicacao", lambda _self, _id: nullcontext(banco))
+    app = criar_app(root=tmp_path, token="teste-local", iniciar_executor=False)
+    with TestClient(app, base_url="http://127.0.0.1:8000", client=("127.0.0.1", 12345)) as cliente:
+        def consultar(rota, **params):
+            resposta = cliente.get(f"/api/supplier-dashboard/{rota}",
+                                   params={"publication_id": publication_id, **params})
+            assert resposta.status_code == 200, resposta.text
+            return resposta.json()
+
+        assert consultar("directory", q="12.345.678/0002-76")["items"][0]["supplier_key"] == "F"
+        grupo = consultar("directory", q="grupo união")
+        assert {item["supplier_key"] for item in grupo["items"]} == {"M", "F"}
+        assert consultar("directory", q="Matriz", economic_group_key="G")["total"] == 1
+        assert consultar("directory", q="Sem contratos")["total"] == 1
+        assert consultar("active", q="Sem contratos")["total"] == 0
+        ativos = {item["supplier_key"]: item for item in consultar("active", category_keys=["A"])["items"]}
+        assert set(ativos) == {"M", "F", "P", "Z", "N"}
+        assert ativos["M"]["active_annualized_value"] == "1095.75"
+        assert ativos["M"]["active_dependency_ratio"] == pytest.approx(0.30)
+        assert ativos["M"]["homologation_status"] == "ativa"
+        assert ativos["M"]["final_risk"] == "baixo"
+        assert ativos["Z"]["latest_gross_revenue"] == "0.00"
+        assert ativos["N"]["latest_gross_revenue"] is None
+        assert ativos["Z"]["active_dependency_ratio"] is ativos["N"]["active_dependency_ratio"] is None
+
+        resumo = consultar("summary", category_key="A", economic_group_key="G", financial_year=2026)
+        assert resumo["as_of_date"] == "2026-07-31"
+        assert resumo["years"] == [2025, 2026]
+        assert resumo["active_supplier_count"] == 2
+        assert resumo["scenarios"] == [{"financial_scenario": "estavel", "active_supplier_count": 2}]
+        assert resumo["weighted_dependency_ratio"] == pytest.approx(0.275)
+        assert resumo["category_dependency"][0]["weighted_dependency_ratio"] == pytest.approx(0.275)
+        assert resumo["category_dependency"][0]["eligible_contract_count"] == 2
+        assert [linha["financial_year"] for linha in resumo["history"]] == [2026]
+        assert resumo["history"][0]["gross_revenue"] == "5113.50"
+        assert resumo["history"][0]["net_margin"] == pytest.approx(657.45 / 5113.5)
+        assert consultar("summary", category_key="inexistente")["weighted_dependency_ratio"] is None
+
+        matriz = consultar("M", category_key="A", financial_year=2026)
+        filial = consultar("F", financial_year=2026)
+        assert matriz["latest_assessment"]["risk_assessment_id"] == "AV-02"
+        assert matriz["history"][0]["gross_revenue"] == "3652.50"
+        assert matriz["history"][0]["financial_period_end_date"] == "2026-12-31"
+        assert matriz["total_spending"] == "40.00"
+        assert matriz["dependency"]["active_contract_count"] == 2
+        assert filial["parent_supplier_key"] == "M"
+        assert filial["history"][0]["gross_revenue"] == "1461.00"
+        assert filial["total_spending"] == "50.00"
+        carteira = consultar("M/contracts", category_key="A")
+        assert carteira["total"] == 1
+        assert carteira["items"][0]["contract_key"] == "M1"
+        sem_contratos = consultar("S")
+        assert sem_contratos["dependency"] is None
+        assert sem_contratos["total_spending"] is None
+        assert sem_contratos["latest_assessment"] is None
+        assert sem_contratos["history"][0]["gross_revenue"] == "9000.00"
+        assert consultar("S/contracts")["total"] == 0
+        assert cliente.get(f"/api/supplier-dashboard/X?publication_id={publication_id}").status_code == 404
 
 
 def test_carteira_ativa_aceita_um_dia_e_exclui_datas_invalidas(banco_financeiro):

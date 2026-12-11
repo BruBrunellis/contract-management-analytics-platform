@@ -128,7 +128,7 @@ h1, h2, h3, p { margin: 0; }
 .filter-fields.with-category-selection { grid-template-columns: .8fr 1.3fr 1.3fr .9fr 1fr; align-items: start; }
 .filter-fields label { display: grid; min-width: 0; gap: 6px; }
 .filter-fields label > span { display: flex; align-items: center; gap: 6px; color: var(--ink); font-size: 11px; font-weight: 650; }
-select, input[type=date], input[type=number] {
+select, input[type=date], input[type=number], .supplier-search input[type=search] {
   min-height: 38px; border: 1px solid var(--control-line); border-radius: 7px; padding: 0 10px;
   background: var(--paper); color: var(--ink); font-size: 12px; min-width: 0;
 }
@@ -283,6 +283,20 @@ tbody small { color: var(--muted); font-size: 10.5px; display: block; line-heigh
 .contract-panel { margin-bottom: 18px; scroll-margin-top: 14px; }
 .paginated-table table { min-width: 680px; }
 .spending-panel { margin-bottom: 18px; }
+.supplier-search { display: flex; align-items: end; gap: 8px; min-width: 0; grid-column: span 2; }
+.supplier-search label { flex: 1; }
+.supplier-search button { min-height: 38px; }
+.supplier-indicators {
+  display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  align-items: start; gap: 16px; margin-bottom: 18px;
+}
+.supplier-indicators .table-scroll { max-height: 22rem; }
+.supplier-period { display: block; color: var(--muted); font-weight: 400; white-space: nowrap; }
+.supplier-alert { color: #903530; background: #f9e8e4; border-radius: 4px; padding: 2px 5px; }
+@media (max-width: 710px) {
+  .supplier-search { grid-column: 1 / -1; }
+  .supplier-indicators { grid-template-columns: minmax(0, 1fr); }
+}
 .spending-total { text-align: right; }
 .spending-total span { display: block; color: var(--muted); font-size: 11px; }
 .spending-total strong { display: block; margin-top: 3px; color: var(--accent); font-size: 17px; white-space: nowrap; }

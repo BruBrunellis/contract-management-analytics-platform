@@ -15,6 +15,7 @@ import type { Publication } from './api';
 
 const CategoryDashboard = lazy(() => import('./CategoryDashboard'));
 const Spending = lazy(() => import('./Spending'));
+const Suppliers = lazy(() => import('./Suppliers'));
 
 const navegacao = [
   { path: '/categorias', label: 'Visão de Categoria', icon: LayoutDashboard },
@@ -70,7 +71,8 @@ export function App() {
     if (conteudo.current) conteudo.current.scrollTop = 0;
   }, [localizacao.pathname]);
   useEffect(() => {
-    const atual = navegacao.find((item) => item.path === localizacao.pathname);
+    const atual = navegacao.find((item) => localizacao.pathname === item.path
+      || localizacao.pathname.startsWith(`${item.path}/`));
     document.title = atual ? `${atual.label} · Inteligência de Contratos` : 'Inteligência de Contratos';
   }, [localizacao.pathname]);
 
@@ -174,11 +176,12 @@ export function App() {
               ? <Suspense fallback={<Mensagem tipo="loading" titulo="Carregando Spending" />}>
                 <Spending publication={selecionada} filtros={filtros} alterar={alterar} />
               </Suspense> : mensagem} />
-            {(['fornecedores', 'qualidade'] as const).map((dominio) => (
-              <Route key={dominio} path={`/${dominio}`} element={selecionada
-                ? <Dominio key={dominio} dominio={dominio} publication={selecionada} filtros={filtros} alterar={alterar} />
-                : mensagem} />
-            ))}
+            <Route path="/fornecedores/:supplierKey?" element={selecionada
+              ? <Suspense fallback={<Mensagem tipo="loading" titulo="Carregando Fornecedores" />}>
+                <Suppliers publication={selecionada} filtros={filtros} alterar={alterar} />
+              </Suspense> : mensagem} />
+            <Route path="/qualidade" element={selecionada
+              ? <Dominio dominio="qualidade" publication={selecionada} /> : mensagem} />
             <Route path="*" element={<Mensagem tipo="empty" titulo="Página não encontrada" />} />
           </Routes>
         </div>
