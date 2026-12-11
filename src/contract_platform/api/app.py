@@ -52,6 +52,7 @@ from .models import (
 )
 from .portal import registrar_portal
 from .spending import registrar_spending
+from .suppliers import registrar_fornecedores
 
 TOKEN_ENV = "CONTRACT_PLATFORM_API_TOKEN"
 HOSTS_LOCAIS = frozenset({"127.0.0.1", "::1", "localhost"})
@@ -345,6 +346,7 @@ def criar_app(*, root=None, token=None, iniciar_executor=True, portal_dir=None):
     registrar_categoria(app, catalogo)
     registrar_contratos(app, catalogo)
     registrar_spending(app, catalogo)
+    registrar_fornecedores(app, catalogo)
     if portal_dir is not None:
         registrar_portal(app, portal_dir)
     return app

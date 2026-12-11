@@ -6,7 +6,8 @@ import { CONTRACT_FILTERS, dataContrato } from './contractsApi';
 import type { ContractEvent } from './contractsApi';
 
 export function ContractLink({ chave, nome, filtros, origem, voltarPara }: {
-  chave: string; nome: string; filtros: URLSearchParams; origem: string; voltarPara?: '/spending';
+  chave: string; nome: string; filtros: URLSearchParams; origem: string;
+  voltarPara?: '/spending' | `/fornecedores/${string}`;
 }) {
   return <Link className="contract-link"
     to={{ pathname: `/contratos/${encodeURIComponent(chave)}`, search: filtros.toString(), hash: origem }}

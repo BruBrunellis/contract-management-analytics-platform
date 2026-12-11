@@ -117,6 +117,24 @@ SELECT * FROM metric_contract_rolling(6, p_categories := ['CAT-01']);
 
 ### Financeiro e risco
 
+O portal consulta `/api/supplier-dashboard` na publicação selecionada.
+
+- `/directory` pesquisa CNPJ com ou sem máscara, nome do fornecedor e grupo
+  econômico. O cadastro inclui CNPJs sem contratos. Quando há um filtro de
+  categoria, exige um contrato na seleção, em qualquer status.
+- `/active` lista os CNPJs com contrato ativo e vigente no recorte em
+  `as_of_date`. A dependência usa a carteira ativa completa do CNPJ e seu
+  último faturamento publicado. Receita zero ou ausente deixa a razão nula.
+- `/summary` retorna dependência ponderada por categoria, cenários e histórico.
+  Os pesos usam apenas os contratos ativos elegíveis das categorias selecionadas.
+  O histórico usa os CNPJs com valor anualizado ativo positivo no recorte.
+- `/{supplier_key}` reúne cadastro, avaliação mais recente, dependência, total
+  pago nas categorias selecionadas e histórico do CNPJ. `/{supplier_key}/contracts`
+  pagina os contratos ativos desse CNPJ no recorte de categorias. O vínculo com
+  a matriz identifica o relacionamento cadastral.
+- `financial_year` filtra o histórico do resumo e do perfil pelo exercício
+  financeiro. A carteira e a avaliação usam o contexto da publicação.
+
 | Macro | Parâmetros | Saída |
 |---|---|---|
 | `metric_supplier_annual_exposure` | `p_years`, `p_suppliers` | Exposição, razão e cobertura por CNPJ e exercício. Usa as colunas financeiras anuais da view pública. |

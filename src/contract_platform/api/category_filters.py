@@ -68,8 +68,7 @@ def predicados_categoria(filtros: RecorteCategorias):
     return condicoes, valores
 
 
-def chaves_analiticas(conexao, filtros: RecortePeriodo):
-    fornecedores = chaves_fornecedor(conexao, filtros.supplier_key, filtros.economic_group_key)
+def chaves_categoria(conexao, filtros: RecorteCategorias):
     condicoes, valores = predicados_categoria(filtros)
     categorias = None
     if condicoes:
@@ -77,4 +76,9 @@ def chaves_analiticas(conexao, filtros: RecortePeriodo):
         categorias = [chave for chave, in conexao.execute(
             f"SELECT category_key FROM src_dim_category WHERE {restricao}", valores,
         ).fetchall()]
-    return fornecedores, categorias
+    return categorias
+
+
+def chaves_analiticas(conexao, filtros: RecortePeriodo):
+    fornecedores = chaves_fornecedor(conexao, filtros.supplier_key, filtros.economic_group_key)
+    return fornecedores, chaves_categoria(conexao, filtros)

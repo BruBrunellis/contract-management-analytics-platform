@@ -1,39 +1,20 @@
 import { useState } from 'react';
-import { Filters } from './Filters';
-import type { AlterarFiltros } from './Filters';
 import { Mensagem } from './Status';
-import { apiUrl, calendar, money, percent } from './api';
+import { apiUrl, money, percent } from './api';
 import type { Publication } from './api';
 import { Pagination, usePagedQuery } from './Pagination';
 
 type Valor = string | number | boolean | null;
 type Registro = Record<string, Valor>;
-type Coluna = [campo: string, rotulo: string, tipo?: 'money' | 'date' | 'percent'];
+type Coluna = [campo: string, rotulo: string, tipo?: 'money' | 'percent'];
 
 interface Aba {
   nome: string;
   api: string;
   colunas: Coluna[];
-  data?: boolean;
-  fornecedor?: boolean;
 }
 
-export const DOMINIOS = {
-  fornecedores: {
-    nome: 'Fornecedores',
-    abas: [
-      { nome: 'Cadastro', api: 'suppliers', fornecedor: true,
-        colunas: [['supplier_legal_name', 'Fornecedor'], ['supplier_cnpj', 'CNPJ'], ['company_size', 'Porte'],
-          ['economic_group_key', 'Grupo econômico']] },
-      { nome: 'Risco', api: 'risks', fornecedor: true, data: true,
-        colunas: [['supplier_legal_name', 'Fornecedor'], ['assessment_date', 'Avaliação', 'date'],
-          ['homologation_status', 'Homologação'], ['final_risk', 'Risco']] },
-      { nome: 'Financeiro', api: 'financials', fornecedor: true, data: true,
-        colunas: [['supplier_legal_name', 'Fornecedor'], ['financial_year', 'Exercício'],
-          ['gross_revenue', 'Receita', 'money'], ['annualized_contract_value', 'Valor anualizado', 'money'],
-          ['financial_dependency_ratio', 'Dependência', 'percent']] },
-    ],
-  },
+const DOMINIOS = {
   qualidade: {
     nome: 'Qualidade',
     abas: [
@@ -51,7 +32,6 @@ export const DOMINIOS = {
 function celula(valor: Valor, tipo?: Coluna[2]) {
   if (valor === null || valor === undefined) return '—';
   if (tipo === 'money') return money(String(valor));
-  if (tipo === 'date') return calendar(String(valor));
   if (tipo === 'percent') return percent(Number(valor));
   if (typeof valor === 'boolean') return valor ? 'Sim' : 'Não';
   return String(valor);
@@ -73,35 +53,16 @@ function Tabela({ nome, colunas, dados }: { nome: string; colunas: Coluna[]; dad
   </div>;
 }
 
-function parametrosDaAba(aba: Aba, filtros: URLSearchParams) {
-  const parametros = new URLSearchParams();
-  for (const campo of aba.fornecedor ? ['supplier_key', 'economic_group_key'] : []) {
-    for (const valor of filtros.getAll(campo)) {
-      if (valor) parametros.append(campo, valor);
-    }
-  }
-  const ano = filtros.get('year');
-  if (ano && aba.data) {
-    const anoIso = ano.padStart(4, '0');
-    parametros.set('date_from', `${anoIso}-01-01`);
-    parametros.set('date_to', `${anoIso}-12-31`);
-  }
-  return parametros;
-}
-
-export function Dominio({ dominio, publication, filtros, alterar }: {
-  dominio: keyof typeof DOMINIOS; publication: Publication; filtros: URLSearchParams; alterar: AlterarFiltros;
+export function Dominio({ dominio, publication }: {
+  dominio: keyof typeof DOMINIOS; publication: Publication;
 }) {
   const definicao = DOMINIOS[dominio];
   const [aba, setAba] = useState(0);
   const abaAtual: Aba = definicao.abas[aba];
-  const parametros = parametrosDaAba(abaAtual, filtros);
-  const url = apiUrl(abaAtual.api, publication.publication_id, parametros, [...parametros.keys()]);
+  const url = apiUrl(abaAtual.api, publication.publication_id);
   const { estado, repetir, offset, irPara } = usePagedQuery<Registro>(url, 25);
   return <>
     <header className="page-heading"><h1>{definicao.nome}</h1></header>
-    {dominio !== 'qualidade' && <Filters publication={publication} filtros={filtros} alterar={alterar}
-      campos={{ fornecedor: abaAtual.fornecedor, ano: abaAtual.data }} />}
     <section className="card panel">
       <div className="domain-tabs" aria-label="Consultas">
         {definicao.abas.map((item, indice) => (
