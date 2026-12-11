@@ -1,12 +1,21 @@
+import json
+from dataclasses import replace
+from datetime import date
 from time import monotonic, sleep
 
+import pytest
 from fastapi.testclient import TestClient
 
 from contract_platform import cli
+from contract_platform.analytics import build_analytics
 from contract_platform.api.app import criar_app
 from contract_platform.catalog import Catalog
+from contract_platform.etl_steps import ETAPAS
+from contract_platform.generate_raw import RawGenerationConfig
+from contract_platform.job_operations import executar_operacao
 from contract_platform.jobs import JobQueue, lock_de_escrita
 from contract_platform.operations import Operacoes
+from contract_platform.raw_snapshot_framework import sha256_arquivo
 
 BASE = "http://127.0.0.1:8000"
 CREDENCIAIS = {"X-Operation-Token": "teste-local", "Origin": BASE, "Idempotency-Key": "primeira"}
@@ -124,6 +133,88 @@ def test_jobs_idempotentes_progresso_e_falha_do_worker(tmp_path, monkeypatch):
             )
             assert resposta.status_code == 202, resposta.text
             assert resposta.json()["job_id"] == job_id
+
+
+def test_reinicio_preserva_publicacao_diagnosticos_e_fila(tmp_path, monkeypatch):
+    catalogo = Catalog(tmp_path)
+    fila = JobQueue(catalogo)
+    operacoes = Operacoes(fila)
+
+    def executar(job):
+        executar_operacao(fila, job)
+
+    inicial = operacoes.criar(RawGenerationConfig(
+        scenario_id="compras", qtd_empresas=20, seed=42, data_referencia=date(2026, 7, 30),
+    ), processar=True)
+    assert fila.processar_proximo(executar) == inicial
+    publicado = fila.consultar(inicial)
+    assert publicado["status"] == "succeeded", publicado["error"]
+    ativa = publicado["outputs"]["publication_id"]
+    banco = catalogo.publicacao_ativa()["database_path"]
+    hash_original = sha256_arquivo(banco)
+    pedido = {"operation": "process", "scenario_id": "compras",
+              "snapshot_id": publicado["outputs"]["snapshot_id"]}
+
+    def submeter(cliente, chave):
+        resposta = cliente.post("/api/jobs", json=pedido, headers=CREDENCIAIS | {"Idempotency-Key": chave})
+        assert resposta.status_code == 202, resposta.text
+        return resposta.headers["Location"]
+
+    def falhar(*args, **kwargs):
+        raise RuntimeError("Falha de teste")
+
+    def interromper(caso):
+        # Simula a saída do executor sem gravar um estado final no catálogo.
+        raise SystemExit(1)
+
+    clientes = {"base_url": BASE, "client": ("127.0.0.1", 12345)}
+    app = criar_app(root=tmp_path, token="teste-local", iniciar_executor=False)
+    with TestClient(app, **clientes) as cliente:
+        with monkeypatch.context() as patch:
+            etapa = ETAPAS["stg_pagamentos"]
+            patch.setitem(ETAPAS, "stg_pagamentos", replace(etapa, executar=falhar))
+            staging = submeter(cliente, "staging")
+            fila.processar_proximo(executar)
+            assert catalogo.id_publicacao_ativa() == ativa
+        with monkeypatch.context() as patch:
+            patch.setattr(build_analytics, "criar_views_de_fonte", falhar)
+            analytics = submeter(cliente, "analytics")
+            fila.processar_proximo(executar)
+            assert catalogo.id_publicacao_ativa() == ativa
+        with monkeypatch.context() as patch:
+            patch.setitem(ETAPAS, "stg_pagamentos", replace(etapa, executar=interromper))
+            interrompido = submeter(cliente, "interrompido")
+            with pytest.raises(SystemExit):
+                fila.processar_proximo(executar)
+            assert cliente.get(interrompido).json()["status"] == "running"
+        assert cliente.get("/api/publications/active").json()["publication_id"] == ativa
+
+    reiniciado = criar_app(root=tmp_path, token="teste-local")
+    with TestClient(reiniciado, **clientes) as cliente:
+        recuperado = _aguardar(cliente, interrompido)
+        assert recuperado["status"] == recuperado["steps"][-1]["status"] == "interrupted"
+        assert recuperado["error"]["type"] == "WorkerInterrupted"
+        for caminho, nome in [(staging, "stg_pagamentos"), (analytics, "build_analytics")]:
+            job = cliente.get(caminho).json()
+            assert job["status"] == job["steps"][-1]["status"] == "failed"
+            assert job["stage"] == nome
+            assert job["error"]["message"] == "Falha de teste"
+            assert "publication_id" not in job["outputs"]
+            artefatos = job["steps"][-1]["artifacts"]
+            if nome == "stg_pagamentos":
+                arquivo = tmp_path / artefatos["step_manifest_path"]
+                assert json.loads(arquivo.read_text(encoding="utf-8"))["error"] == job["error"]
+            else:
+                assert (tmp_path / artefatos["input_etl_manifest_path"]).is_file()
+        assert cliente.get("/api/publications/active").json()["publication_id"] == ativa
+        assert sha256_arquivo(banco) == hash_original
+        consulta = f"/api/contracts/summary?publication_id={ativa}"
+        anterior = cliente.get(consulta)
+        assert anterior.status_code == 200
+        nova = _aguardar(cliente, submeter(cliente, "retomar"))
+        assert nova["status"] == "succeeded", nova["error"]
+        assert cliente.get("/api/publications/active").json()["publication_id"] == nova["outputs"]["publication_id"] != ativa
+        assert cliente.get(consulta).json() == anterior.json()
 
 
 def test_rejeita_acesso_de_rede_origem_token_e_ids_com_caminho(tmp_path):
