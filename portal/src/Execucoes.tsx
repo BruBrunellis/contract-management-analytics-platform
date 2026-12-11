@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
 import { calendar, integer, nomeEscopo, useQuery } from './api';
 import type { Publication } from './api';
 import { OperationForm } from './OperationForm';
@@ -57,6 +58,7 @@ function texto(value: unknown) {
 }
 
 function Progresso({ job, openPublication }: { job: JobDetail; openPublication: (publication: Publication) => void }) {
+  const { search } = useLocation();
   const scenario = texto(job.outputs.scenario_id) ?? texto(job.inputs.scenario_id);
   const snapshotId = texto(job.outputs.snapshot_id) ?? texto(job.inputs.snapshot_id);
   const snapshots = useQuery<Snapshot[]>(scenario && snapshotId ? snapshotUrl(scenario) : null);
@@ -84,6 +86,10 @@ function Progresso({ job, openPublication }: { job: JobDetail; openPublication: 
     </dl>
     {job.error && <Mensagem tipo="error" titulo={job.status === 'interrupted' ? 'A execução foi interrompida'
       : 'A execução falhou'} descricao={job.error.message} />}
+    {job.status === 'failed' && job.error?.type === 'CuratedQualityError' && texto(job.outputs.etl_manifest_path) &&
+      <Link to={{ pathname: `/qualidade/execucoes/${encodeURIComponent(job.job_id)}`, search }}>
+        Investigar qualidade da execução
+      </Link>}
     {job.steps.length > 0 && <ol className="job-steps" aria-label="Etapas registradas">
       {job.steps.map((step, index) => <li key={`${step.stage}-${index}`}>
         <strong>{nomeEtapa(step.stage)}</strong>

@@ -13,13 +13,11 @@ from ..catalog import CatalogError
 from .analytics_models import (
     Categoria,
     Contrato,
-    Excecao,
     Filtros,
     Financeiro,
     Fornecedor,
     Pagamento,
     Pagina,
-    Qualidade,
     Recorte,
     Renovacao,
     Resumo,
@@ -55,16 +53,11 @@ DOMINIOS = {
     "financials": Dominio("vw_supplier_financials", Financeiro, ("financial_snapshot_key",),
                           ("supplier_legal_name",), "financial_period_end_date"),
     "risks": Dominio("vw_rfi", Risco, ("rfi_key",), ("risk_assessment_id", "supplier_legal_name"), "assessment_date"),
-    "quality": Dominio("vw_quality_reconciliation", Qualidade, ("entity", "reconciliation_type"), ("entity",)),
-    "quality/exceptions": Dominio(
-        "vw_quality_exceptions", Excecao, ("entity", "business_key", "exception_cause", "source_file", "source_row_number"),
-        ("entity", "business_key", "exception_cause"),
-    ),
 }
 
 
-def _restricoes(dominio, filtros):
-    condicoes, valores = [], []
+def _restricoes(dominio, filtros, *, condicoes=(), valores=()):
+    condicoes, valores = list(condicoes), list(valores)
     if filtros.supplier_key is not None:
         if "supplier_key" not in dominio.campos:
             raise ValueError("O filtro supplier_key não se aplica a este domínio.")
@@ -112,16 +105,29 @@ def _linhas(conexao, sql, valores=()):
     return [dict(zip(campos, linha, strict=True)) for linha in consulta.fetchall()]
 
 
-def _pagina(conexao, cte, colunas, fonte, ordem, valores, filtros):
+def _registros_paginados(conexao, cte, colunas, fonte, ordem, valores, filtros):
     total, = conexao.execute(f"{cte} SELECT count(*) FROM {fonte}", valores).fetchone()
     itens = _linhas(
         conexao, f"{cte} SELECT {colunas} FROM {fonte} ORDER BY {ordem} LIMIT ? OFFSET ?",
         [*valores, filtros.limit, filtros.offset],
     )
-    return {
-        "publication_id": filtros.publication_id, "limit": filtros.limit, "offset": filtros.offset,
-        "total": total, "items": itens,
+    return {"limit": filtros.limit, "offset": filtros.offset, "total": total, "items": itens}
+
+
+def _pagina(conexao, cte, colunas, fonte, ordem, valores, filtros):
+    return _registros_paginados(conexao, cte, colunas, fonte, ordem, valores, filtros) | {
+        "publication_id": filtros.publication_id,
     }
+
+
+def _ordenar(dominio, filtros, nome):
+    campo = filtros.sort_by or dominio.ordem[0]
+    if campo not in dominio.campos:
+        raise ValueError(f"Ordenação inválida para {nome}.")
+    return ", ".join([
+        f"{campo} {filtros.direction} NULLS LAST",
+        *(f"{desempate} ASC NULLS LAST" for desempate in dominio.ordem if desempate != campo),
+    ])
 
 
 class Consultas:
@@ -132,13 +138,7 @@ class Consultas:
 
     def _listar(self, nome, filtros):
         dominio = DOMINIOS[nome]
-        campo = filtros.sort_by or dominio.ordem[0]
-        if campo not in dominio.campos:
-            raise ValueError(f"Ordenação inválida para {nome}.")
-        ordem = ", ".join([
-            f"{campo} {filtros.direction} NULLS LAST",
-            *(f"{desempate} ASC NULLS LAST" for desempate in dominio.ordem if desempate != campo),
-        ])
+        ordem = _ordenar(dominio, filtros, nome)
         where, valores = _restricoes(dominio, filtros)
         relacao = f"{dominio.view} AS origem" + where
         colunas = ", ".join(dominio.campos)

@@ -20,8 +20,10 @@ manifesto.
 | `vw_rfi` | Avaliação de homologação e risco | `fact_rfi`, fornecedor e calendário |
 | `vw_renewals` | Aditamento | `fact_renewal` e dimensões relacionadas |
 | `vw_supplier_financials` | Fornecedor legal e ano fiscal | `fact_supplier_financial`, contratos e dimensões |
-| `vw_quality_reconciliation` | Controle por entidade | relatório de reconciliação curated |
-| `vw_quality_exceptions` | Exceção publicada | índice consolidado de exceções |
+| `vw_quality_reconciliation` | Controle por `layer` e `entity` | relatório consolidado de reconciliação |
+| `vw_quality_exceptions` | Linha rejeitada por `layer` e `entity` | índice consolidado com linhagem RAW |
+
+Os contratos de qualidade e os denominadores por camada estão descritos em [Qualidade do pipeline](curated_quality.md). Em publicações anteriores à consolidação, a API identifica as evidências disponíveis como `curated`.
 
 As views de pagamentos e renovações fazem joins apenas com dimensões. Não há join
 direto entre fatos, preservando seus grãos independentes.

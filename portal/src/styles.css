@@ -265,10 +265,6 @@ tbody small { color: var(--muted); font-size: 10.5px; display: block; line-heigh
   padding: 6px 10px; background: var(--paper); color: var(--accent); border: 1px solid var(--control-line);
   border-radius: 6px; font-weight: 650; font-size: 11px; margin-left: auto; white-space: nowrap;
 }
-.domain-tabs { padding: 13px 17px 0; display: flex; gap: 10px; }
-.domain-tabs button { background: none; border: 0; border-bottom: 2px solid transparent; font-size: 13px;
-  font-weight: 630; padding: 9px 10px; color: var(--muted); }
-.domain-tabs button.current { color: var(--accent); border-color: var(--accent); }
 .pagination { display: flex; gap: 9px; align-items: center; justify-content: flex-end; padding: 10px 14px;
   color: var(--muted); font-size: 12px; border-top: 1px solid var(--line); }
 
@@ -360,6 +356,17 @@ tbody small { color: var(--muted); font-size: 10.5px; display: block; line-heigh
 .operation-plan ol { display: grid; gap: 8px; padding-left: 20px; margin: 10px 0; }
 .operation-plan p { color: var(--muted); overflow-wrap: anywhere; }
 .operation-panel .message-panel { flex-wrap: wrap; }
+.quality-approved { color: var(--accent); }
+.quality-failed { color: #a94134; }
+.quality-panel > label { max-width: 360px; }
+.quality-panel table { min-width: 930px; }
+.quality-panel td small { display: block; margin-top: 3px; color: var(--muted); }
+.quality-panel td code { overflow-wrap: normal; }
+.quality-amounts { margin: 0; min-width: 145px; font-size: 12px; }
+.quality-amounts div { display: flex; justify-content: space-between; gap: 8px; }
+.quality-amounts dd { margin: 0; }
+.quality-exception-count { justify-self: start; min-width: 180px; }
+.quality-exception-count strong { font-size: 25px; }
 .job-steps { display: grid; gap: 6px; margin: 0; padding-left: 24px; font-size: 13px; }
 .job-steps > li { padding: 7px 10px; border-bottom: 1px solid var(--line); }
 .job-steps span { margin-left: 6px; color: var(--accent); }

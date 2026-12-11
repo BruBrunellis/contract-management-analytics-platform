@@ -114,8 +114,8 @@ financeiros são exibidos no respectivo ano financeiro.
 
 | KPI | Fórmula e grão | Fonte e tratamento |
 |---|---|---|
-| Match rate | Registros publicados / registros de origem por entidade. | `vw_quality_reconciliation`. |
+| Match rate | Linhas aceitas sobre linhas RAW em staging, linhas publicadas sobre linhas elegíveis em curated ou chaves esperadas encontradas sobre o total esperado em controles derivados. | `vw_quality_reconciliation`. |
 | Delta de reconciliação | Diferença de contagem ou de valor monetário entre fonte, fato e exceções. | Valores diferentes de zero requerem investigação. |
-| Exceções | Contagem de registros explicitamente isolados por entidade. | `vw_quality_exceptions`; não é descartada silenciosamente. |
+| Exceções | Contagem de linhas rejeitadas por camada e entidade. Uma linha pode acumular várias causas. | `vw_quality_exceptions`. |
 
-Consulta: `06_data_quality.sql`.
+Consulte `06_data_quality.sql` e [Qualidade do pipeline](curated_quality.md).

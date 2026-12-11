@@ -9,11 +9,15 @@ import pyarrow.parquet as pq
 
 from ..config import data_paths
 from ..contracts import nome_artefato_curated
-
-COLUNAS_LINHAGEM = ["source_file", "source_row_number", "load_date"]
 from ..financial_horizon import HORIZONTE_LEGADO
 from .dim_calendario_categoria import COLUNAS_DE_DATA, intervalo_calendario
 from .fact_fornecedor_financeiro import selecionar_indicadores_financeiros
+
+COLUNAS_LINHAGEM = ["source_file", "source_row_number", "load_date"]
+COLUNAS_INDICE = [
+    "batch_id", "layer", "entity", "exception_file", "business_key_type", "business_key",
+    "exception_cause", *COLUNAS_LINHAGEM, "source_batch_id",
+]
 
 MAPEAMENTOS_DIRETOS = [
     {
@@ -143,7 +147,8 @@ def explodir_empresas_financeiro(empresas, *, horizonte=HORIZONTE_LEGADO, as_of_
 
 
 def total_monetario(valores):
-    total = sum((Decimal(str(valor)) for valor in valores if pd.notna(valor)), Decimal(0))
+    decimais = (Decimal(str(valor)) for valor in valores if pd.notna(valor))
+    total = sum((valor for valor in decimais if valor.is_finite()), Decimal(0))
     return total.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
@@ -155,32 +160,36 @@ def _registro_direto(mapeamento, fontes):
     origem = fontes[mapeamento["source"]]
     destino = fontes[mapeamento["target"]]
     excecoes = fontes[mapeamento["exceptions"]]
-    publicado = len(destino)
-    invalido = len(excecoes)
     coluna_monetaria = mapeamento.get("monetary_column")
-    if coluna_monetaria:
-        total_origem = total_monetario(origem[coluna_monetaria])
-        total_destino = total_monetario(destino[coluna_monetaria])
-        total_excecoes = total_monetario(excecoes[coluna_monetaria])
-        diferenca_monetaria = total_origem - total_destino - total_excecoes
-    else:
-        total_origem = total_destino = total_excecoes = diferenca_monetaria = None
+    totais = (
+        tuple(total_monetario(tabela[coluna_monetaria]) for tabela in (origem, destino, excecoes))
+        if coluna_monetaria else (None, None, None)
+    )
+    return reconciliar_contagens(mapeamento, len(origem), len(destino), len(excecoes), totais, layer="curated")
+
+
+def reconciliar_contagens(mapeamento, origem, publicado, invalido, totais, *, layer):
+    total_origem, total_destino, total_excecoes = totais
+    diferenca_monetaria = total_origem - total_destino - total_excecoes if total_origem is not None else None
     return {
+        "layer": layer,
         "entity": mapeamento["entity"],
         "reconciliation_type": "direct",
         "source_table": mapeamento["source"],
-        "curated_table": mapeamento["target"],
+        "target_table": mapeamento["target"],
+        "curated_table": mapeamento["target"] if layer == "curated" else pd.NA,
         "exception_table": mapeamento["exceptions"],
-        "source_row_count": len(origem),
+        "source_row_count": origem,
         "published_row_count": publicado,
         "exception_row_count": invalido,
-        "match_rate": _taxa_match(publicado, len(origem)),
-        "row_count_delta": len(origem) - publicado - invalido,
+        "match_rate": _taxa_match(publicado, origem),
+        "row_count_delta": origem - publicado - invalido,
         "source_monetary_total": str(total_origem) if total_origem is not None else pd.NA,
-        "curated_monetary_total": str(total_destino) if total_destino is not None else pd.NA,
+        "target_monetary_total": str(total_destino) if total_destino is not None else pd.NA,
+        "curated_monetary_total": str(total_destino) if total_destino is not None and layer == "curated" else pd.NA,
         "exception_monetary_total": str(total_excecoes) if total_excecoes is not None else pd.NA,
         "monetary_delta": str(diferenca_monetaria) if diferenca_monetaria is not None else pd.NA,
-        "is_row_count_reconciled": len(origem) == publicado + invalido,
+        "is_row_count_reconciled": origem == publicado + invalido,
         "is_monetary_reconciled": diferenca_monetaria == Decimal(0) if diferenca_monetaria is not None else True,
     }
 
@@ -190,9 +199,11 @@ def _registro_derivado(entity, source_table, curated_table, expected_keys, actua
     actual = set(actual_keys.dropna())
     correspondentes = len(expected.intersection(actual))
     return {
+        "layer": "curated",
         "entity": entity,
         "reconciliation_type": "derived",
         "source_table": source_table,
+        "target_table": curated_table,
         "curated_table": curated_table,
         "exception_table": pd.NA,
         "source_row_count": len(expected),
@@ -201,6 +212,7 @@ def _registro_derivado(entity, source_table, curated_table, expected_keys, actua
         "match_rate": _taxa_match(correspondentes, len(expected)),
         "row_count_delta": len(expected) - len(actual),
         "source_monetary_total": pd.NA,
+        "target_monetary_total": pd.NA,
         "curated_monetary_total": pd.NA,
         "exception_monetary_total": pd.NA,
         "monetary_delta": pd.NA,
@@ -250,13 +262,17 @@ def construir_reconciliacoes(fontes, *, horizonte=None):
 def aplicar_limiares(relatorio, limiares):
     """Marca cada entidade como aprovada ou reprovada sem perder suas evidências."""
     resultado = relatorio.copy()
+    resultado["min_match_rate"] = limiares.min_match_rate
+    resultado.loc[resultado["layer"].eq("staging"), "min_match_rate"] = None
+    resultado["financial_tolerance"] = str(limiares.financial_tolerance)
+    resultado.loc[resultado["monetary_delta"].isna(), "financial_tolerance"] = None
     status = []
     motivos = []
     for _, linha in resultado.iterrows():
         falhas = []
         if not linha["is_row_count_reconciled"]:
             falhas.append("contagem não reconciliada")
-        if float(linha["match_rate"]) < limiares.min_match_rate:
+        if pd.notna(linha["min_match_rate"]) and linha["match_rate"] < linha["min_match_rate"]:
             falhas.append("match rate abaixo do limiar")
         if not linha["is_monetary_reconciled"]:
             diferenca = abs(Decimal(str(linha["monetary_delta"])))
@@ -273,35 +289,27 @@ def construir_indice_excecoes(fontes, identificador_lote):
     """Padroniza as exceções curated mantendo chave, causa e linhagem auditáveis."""
     registros = []
     for mapeamento in MAPEAMENTOS_DIRETOS:
-        excecoes = fontes[mapeamento["exceptions"]].copy()
+        excecoes = fontes[mapeamento["exceptions"]]
         if excecoes.empty:
             continue
-        chave = mapeamento["business_key"]
-        indice = pd.DataFrame(
-            {
-                "batch_id": identificador_lote,
-                "entity": mapeamento["entity"],
-                "exception_file": f"{mapeamento['exceptions']}_{identificador_lote}.parquet",
-                "business_key_type": chave,
-                "business_key": excecoes[chave].astype("string"),
-                "exception_cause": excecoes["curated_validation_errors"].astype("string"),
-            }
-        )
-        for coluna in COLUNAS_LINHAGEM:
-            indice[coluna] = excecoes.get(coluna, pd.NA)
-        indice["source_batch_id"] = excecoes.get("batch_id", pd.NA)
-        registros.append(indice)
-    colunas = [
-        "batch_id",
-        "entity",
-        "exception_file",
-        "business_key_type",
-        "business_key",
-        "exception_cause",
-        *COLUNAS_LINHAGEM,
-        "source_batch_id",
-    ]
-    return pd.concat(registros, ignore_index=True)[colunas] if registros else pd.DataFrame(columns=colunas)
+        registros.append(indexar_excecoes(mapeamento, excecoes, identificador_lote, layer="curated"))
+    return pd.concat(registros, ignore_index=True) if registros else pd.DataFrame(columns=COLUNAS_INDICE)
+
+
+def indexar_excecoes(mapeamento, excecoes, lote, *, layer):
+    chave = mapeamento["business_key"]
+    causa = "validation_errors" if layer == "staging" else "curated_validation_errors"
+    return pd.DataFrame({
+        "batch_id": lote,
+        "layer": layer,
+        "entity": mapeamento["entity"],
+        "exception_file": f"{mapeamento['exceptions']}_{lote}.parquet",
+        "business_key_type": chave,
+        "business_key": excecoes[chave].astype("string"),
+        "exception_cause": excecoes[causa].astype("string"),
+        **{coluna: excecoes.get(coluna, pd.NA) for coluna in COLUNAS_LINHAGEM},
+        "source_batch_id": excecoes.get("batch_id", pd.NA),
+    }, columns=COLUNAS_INDICE)
 
 
 def executar_reconciliacoes(
@@ -314,6 +322,7 @@ def executar_reconciliacoes(
     pipeline_run_id=None,
     horizonte=None,
     as_of_date=None,
+    evidencias_staging=(),
 ):
     """Publica relatório e índice de exceções e devolve o resultado do quality gate."""
     if staging_dir is None:
@@ -327,8 +336,15 @@ def executar_reconciliacoes(
         identificador_lote, staging_dir, curated_dir, exceptions_dir,
         horizonte=horizonte or HORIZONTE_LEGADO, as_of_date=as_of_date,
     )
-    relatorio = aplicar_limiares(construir_reconciliacoes(fontes, horizonte=horizonte), limiares)
-    indice_excecoes = construir_indice_excecoes(fontes, identificador_lote)
+    relatorio = construir_reconciliacoes(fontes, horizonte=horizonte)
+    indice_curated = construir_indice_excecoes(fontes, identificador_lote)
+    indices = [indice_curated] if not indice_curated.empty else []
+    if evidencias_staging:
+        controles, excecoes = zip(*evidencias_staging, strict=True)
+        relatorio = pd.concat([pd.DataFrame(controles), relatorio], ignore_index=True)
+        indices.extend(indice for indice in excecoes if not indice.empty)
+    relatorio = aplicar_limiares(relatorio, limiares)
+    indice_excecoes = pd.concat(indices, ignore_index=True) if indices else indice_curated
     relatorio.insert(0, "pipeline_run_id", pipeline_run_id or identificador_lote)
     relatorio.insert(1, "source_snapshot_id", identificador_lote)
     indice_excecoes.insert(1, "pipeline_run_id", pipeline_run_id or identificador_lote)

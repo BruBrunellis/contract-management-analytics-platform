@@ -2,7 +2,9 @@ CREATE OR REPLACE VIEW vw_quality_exceptions AS
 SELECT
     CAST(pipeline_run_id AS VARCHAR) AS pipeline_run_id,
     CAST(batch_id AS VARCHAR) AS source_snapshot_id,
+    CAST(layer AS VARCHAR) AS layer,
     CAST(entity AS VARCHAR) AS entity,
+    CAST(exception_file AS VARCHAR) AS exception_file,
     CAST(business_key_type AS VARCHAR) AS business_key_type,
     CAST(business_key AS VARCHAR) AS business_key,
     CAST(exception_cause AS VARCHAR) AS exception_cause,

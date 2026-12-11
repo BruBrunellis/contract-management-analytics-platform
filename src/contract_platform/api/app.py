@@ -51,6 +51,7 @@ from .models import (
     falha_http,
 )
 from .portal import registrar_portal
+from .quality import registrar_qualidade
 from .spending import registrar_spending
 from .suppliers import registrar_fornecedores
 
@@ -343,6 +344,7 @@ def criar_app(*, root=None, token=None, iniciar_executor=True, portal_dir=None):
         return JobAceito(job_id=job_id, status=operacoes.job(job_id)["status"])
 
     registrar_consultas(app, catalogo)
+    registrar_qualidade(app, catalogo, operacoes)
     registrar_categoria(app, catalogo)
     registrar_contratos(app, catalogo)
     registrar_spending(app, catalogo)

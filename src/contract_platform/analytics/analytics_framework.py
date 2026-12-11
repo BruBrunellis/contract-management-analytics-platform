@@ -9,6 +9,7 @@ from pathlib import Path
 from ..config import DataPaths
 from ..contracts import ARTEFATOS_CURATED, ETL_MANIFEST_VERSION, nome_artefato_curated
 from ..raw_snapshot_framework import sha256_arquivo
+from .quality import COLUNAS_LEGADAS, completar_colunas_qualidade
 
 COLUNAS_MONETARIAS = (
     "original_value", "total_value", "balance_value", "payment_value", "amendment_value",
@@ -114,6 +115,8 @@ def criar_views_de_fonte(conexao, entrada):
                 f"SELECT * REPLACE (CAST(financial_available_date AS DATE) AS financial_available_date) "
                 f"FROM ({consulta}) WHERE financial_available_date <= DATE {literal_sql(entrada.as_of_date)}"
             )
+        if nome in COLUNAS_LEGADAS:
+            consulta = completar_colunas_qualidade(conexao, nome, consulta)
         conexao.execute(f"CREATE OR REPLACE VIEW src_{nome} AS {consulta};")
 
 

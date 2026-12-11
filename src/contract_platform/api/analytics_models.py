@@ -84,14 +84,17 @@ class RecortePeriodo(RecorteCategorias):
         return self.date_from, self.date_to
 
 
-class Filtros(RecorteCategorias):
+class Paginacao(BaseModel):
     limit: int = Field(default=25, ge=1, le=100)
     offset: int = Field(default=0, ge=0, le=2147483647)
     sort_by: str | None = Field(default=None, min_length=1, max_length=70)
     direction: Literal["asc", "desc"] = "asc"
+    q: str | None = Field(default=None, min_length=1, max_length=120)
+
+
+class Filtros(RecorteCategorias, Paginacao):
     date_from: date | None = None
     date_to: date | None = None
-    q: str | None = Field(default=None, min_length=1, max_length=120)
     economic_group_key: Id | None = None
 
     @model_validator(mode="after")
@@ -101,12 +104,15 @@ class Filtros(RecorteCategorias):
         return self
 
 
-class Pagina[T](BaseModel):
-    publication_id: IdGlobal
+class RegistrosPaginados[T](BaseModel):
     total: int
     limit: int
     offset: int
     items: list[T]
+
+
+class Pagina[T](RegistrosPaginados[T]):
+    publication_id: IdGlobal
 
 
 class Resumo(BaseModel):
@@ -209,21 +215,40 @@ class Risco(BaseModel):
     final_risk: str | None
 
 
-class Qualidade(BaseModel):
+Camada = Literal["staging", "curated"]
+
+
+class EntidadeQualidade(BaseModel):
+    layer: Camada
     entity: str
+
+
+class Qualidade(EntidadeQualidade):
     reconciliation_type: str
+    source_table: str
+    target_table: str
     source_row_count: int | None
     published_row_count: int | None
     exception_row_count: int | None
+    row_count_delta: int | None
     match_rate: float | None
+    min_match_rate: float | None
+    source_monetary_total: Dinheiro | None
+    target_monetary_total: Dinheiro | None
+    exception_monetary_total: Dinheiro | None
     monetary_delta: Dinheiro | None
+    financial_tolerance: Dinheiro | None
     status: str
     failure_reasons: str | None
 
 
-class Excecao(BaseModel):
-    entity: str
+class Excecao(EntidadeQualidade):
+    business_key_type: str | None
     business_key: str | None
     exception_cause: str | None
+    exception_file: str | None
     source_file: str | None
     source_row_number: int | None
+    source_snapshot_id: str
+    source_batch_id: str | None
+    load_date: date | None
