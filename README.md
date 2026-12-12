@@ -178,6 +178,10 @@ e das dependências do ambiente local.
 
 ### Abrir o portal de análise
 
+Para operar o portal com Python e navegador, siga o [guia da distribuição local](docs/portal_local.md).
+O pacote inclui o frontend compilado, SQL, launcher e dependências fixadas.
+Os comandos a seguir são para desenvolvimento a partir do checkout.
+
 Com Node.js 22.12 ou posterior, instale e compile o portal a partir da raiz
 do checkout. Sirva o build na mesma origem da API em loopback.
 

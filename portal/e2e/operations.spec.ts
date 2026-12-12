@@ -62,10 +62,10 @@ test('cria, atualiza e reprocessa pelo portal, recupera submissão e preserva a 
   const date = page.getByLabel('Data de referência', { exact: true });
   const run = page.getByRole('button', { name: 'Executar', exact: true });
   await fill(token, 'portal-e2e');
-  await fill(page.getByLabel('ID do novo cenário'), 'compras-portal');
-  await fill(page.getByLabel('Quantidade de empresas'), '20');
-  await fill(page.getByLabel('Seed (opcional)', { exact: true }), '42');
-  await fill(date, '2026-07-30');
+  await page.getByRole('button', { name: 'Preencher demonstração' }).click();
+  await expect(page.getByLabel('ID do novo cenário')).toHaveValue('demonstracao');
+  await expect(date).toHaveValue('2026-07-30');
+  expect(attempts).toHaveLength(0);
   await run.evaluate(button => {
     (button as HTMLButtonElement).click();
     (button as HTMLButtonElement).click();
@@ -74,7 +74,7 @@ test('cria, atualiza e reprocessa pelo portal, recupera submissão e preserva a 
   await expect(resume).toBeVisible();
   expect(attempts).toHaveLength(1);
   expect(JSON.parse(attempts[0].body!)).toMatchObject({
-    operation: 'create_dashboard', scenario_id: 'compras-portal', as_of_date: '2026-07-30',
+    operation: 'create_dashboard', scenario_id: 'demonstracao', as_of_date: '2026-07-30',
     company_count: 20, seed: 42, financial_start_year: 2022, financial_end_year: 2026,
   });
   expect(await (await request.get('/api/jobs')).json()).toHaveLength(1);
@@ -110,9 +110,9 @@ test('cria, atualiza e reprocessa pelo portal, recupera submissão e preserva a 
   expect(second).not.toBe(first);
   expect(attempts).toHaveLength(3);
   expect(JSON.parse(attempts[2].body!)).toMatchObject({
-    operation: 'update_dashboard', scenario_id: 'compras-portal', as_of_date: '2026-08-30',
+    operation: 'update_dashboard', scenario_id: 'demonstracao', as_of_date: '2026-08-30',
   });
-  const snapshotPath = '/api/snapshots?scenario_id=compras-portal';
+  const snapshotPath = '/api/snapshots?scenario_id=demonstracao';
   const before = await (await request.get(snapshotPath)).json();
   expect(before).toHaveLength(2);
   expect(before[0].parent_snapshot_id).toBe(before[1].snapshot_id);
@@ -128,7 +128,7 @@ test('cria, atualiza e reprocessa pelo portal, recupera submissão e preserva a 
   const third = await openResult(page);
   expect(third).not.toBe(second);
   expect(JSON.parse(attempts[3].body!)).toMatchObject({
-    operation: 'process', scenario_id: 'compras-portal', snapshot_id: before[0].snapshot_id,
+    operation: 'process', scenario_id: 'demonstracao', snapshot_id: before[0].snapshot_id,
   });
   const after = await (await request.get(snapshotPath)).json();
   expect(after.map((item: { snapshot_id: string }) => item.snapshot_id)).toEqual(
@@ -146,7 +146,7 @@ test('cria, atualiza e reprocessa pelo portal, recupera submissão e preserva a 
   await expect(run).toBeDisabled();
 
   await operation.selectOption('create_dashboard');
-  await fill(page.getByLabel('ID do novo cenário'), 'compras-portal');
+  await fill(page.getByLabel('ID do novo cenário'), 'demonstracao');
   await fill(date, '2026-09-30');
   await activate(run);
   await expect(page.getByText('A execução falhou', { exact: true })).toBeVisible({ timeout: 90_000 });
