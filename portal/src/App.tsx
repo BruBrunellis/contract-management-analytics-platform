@@ -115,6 +115,7 @@ export function App() {
           descricao="Selecione uma publicação do catálogo para continuar." acao={repetir} />
         : <div className="message-panel empty">
           <strong>Nenhuma publicação ativa</strong>
+          <p>Crie e publique um cenário em Dados e execuções. Para começar, use a demonstração com 20 empresas.</p>
           <Link to={{ pathname: '/dados-e-execucoes', search: localizacao.search }}>Abrir Dados e execuções</Link>
         </div>;
 

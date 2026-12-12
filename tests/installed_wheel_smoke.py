@@ -38,7 +38,8 @@ def executar_modulo(modulo, argumentos, prefixo, cwd, env):
 
 
 def consultar_api(data_root, publication_id):
-    app = criar_app(root=data_root, token="smoke-local", iniciar_executor=False)
+    portal = Path(contract_platform.__file__).parent / "portal" if "--portal" in sys.argv else None
+    app = criar_app(root=data_root, token="smoke-local", iniciar_executor=False, portal_dir=portal)
     servidor = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", proxy_headers=False, log_level="warning"))
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
@@ -50,6 +51,15 @@ def consultar_api(data_root, publication_id):
             while not servidor.started and thread.is_alive() and monotonic() < limite:
                 sleep(0.05)
             assert servidor.started
+            if portal:
+                origem = f"http://127.0.0.1:{porta}"
+                http = build_opener(ProxyHandler({}))
+                with http.open(origem + "/categorias", timeout=15) as pagina:
+                    html = pagina.read().decode()
+                assert 'id="root"' in html
+                for arquivo in (portal / "assets").iterdir():
+                    with http.open(origem + "/assets/" + arquivo.name, timeout=15) as recurso:
+                        assert recurso.read() == arquivo.read_bytes()
             url = f"http://127.0.0.1:{porta}/api/overview?publication_id={publication_id}"
             with build_opener(ProxyHandler({})).open(url, timeout=15) as resposta:
                 resumo = json.load(resposta)

@@ -38,6 +38,7 @@ where = ["src"]
 namespaces = false
 
 [tool.setuptools.package-data]
+"contract_platform" = ["portal/index.html", "portal/assets/*"]
 "contract_platform.analytics" = ["sql/*.sql", "kpis/*.sql"]
 
 [tool.pytest.ini_options]

@@ -71,6 +71,7 @@ export function OperationForm({ snapshot, token, blocked, submit }: {
   submit: (request: OperationRequest) => Promise<void>;
 }) {
   const [action, setAction] = useState<Action>('create_dashboard');
+  const [demo, setDemo] = useState(0);
   const [preview, setPreview] = useState<{ selection: string; snapshot: Snapshot; plan: StagePlan }>();
   const [planning, setPlanning] = useState(false);
   const [error, setError] = useState('');
@@ -142,25 +143,29 @@ export function OperationForm({ snapshot, token, blocked, submit }: {
 
   return <form className="operation-form" onSubmit={operate} onChange={() => setPreview(undefined)}>
     <fieldset disabled={blocked || planning}>
-      <div className="operation-fields">
+      {action === 'create_dashboard' && <button type="button" className="secondary-button"
+        onClick={() => setDemo(value => value + 1)}>Preencher demonstração</button>}
+      <div className="operation-fields" key={demo}>
         <label>Operação<select value={action} onChange={event => {
+          setDemo(0);
           setAction(event.target.value as Action);
           setError('');
         }}>
           {Object.entries(operationLabels).map(([value, label]) => <option value={value} key={value}>{label}</option>)}
         </select></label>
-        {creation && <label>ID do novo cenário<input name="scenario_id" maxLength={150} required /></label>}
+        {creation && <label>ID do novo cenário<input name="scenario_id" maxLength={150}
+          defaultValue={demo ? 'demonstracao' : ''} required /></label>}
         {(creation || update) && <>
-          <label>Data de referência<input name="as_of_date" type="date" required /></label>
-          <label>Seed (opcional)<input name="seed" inputMode="numeric" /></label>
+          <label>Data de referência<input name="as_of_date" type="date" defaultValue={demo ? '2026-07-30' : ''} required /></label>
+          <label>Seed (opcional)<input name="seed" inputMode="numeric" defaultValue={demo ? '42' : ''} /></label>
         </>}
         {creation && <label>Quantidade de empresas<input name="company_count" type="number"
-          min="1" max={Number.MAX_SAFE_INTEGER} defaultValue="300" required /></label>}
+          min="1" max={Number.MAX_SAFE_INTEGER} defaultValue={demo ? '20' : '300'} required /></label>}
       </div>
       <p className="operation-note">{descriptions[action]}</p>
       {!creation && snapshot && <p className="operation-note">Snapshot de entrada <code>{snapshot.snapshot_id}</code></p>}
       {!creation && !snapshot && <p className="operation-note">Selecione um snapshot no catálogo para executar esta ação.</p>}
-      {creation && <FinancialFields />}
+      {creation && <FinancialFields key={`finance-${demo}`} />}
       {partial && <fieldset className="operation-options">
         <legend>Etapas a executar</legend>
         {stages.status === 'loading' && <Mensagem tipo="loading" titulo="Carregando etapas" />}

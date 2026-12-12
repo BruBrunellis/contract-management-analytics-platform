@@ -32,13 +32,24 @@ jobs:
       - run: uv sync --locked --python 3.14
       - run: npm --prefix portal ci
       - run: npm --prefix portal run build
+      - name: Build and extract the local distribution
+        run: |
+          python tools/build_release.py
+          python -m zipfile -e dist/contract-platform-local.zip "$RUNNER_TEMP/release"
+          .venv/bin/python -I "$RUNNER_TEMP/release/launch.py" --prepare-only
       - name: Install Chromium
         working-directory: portal
         run: npx playwright install --with-deps chromium
       - name: Validate journeys and metric equivalence
         env:
           PORTAL_PYTHON: ${{ github.workspace }}/.venv/bin/python
+          PORTAL_LAUNCHER: ${{ runner.temp }}/release/launch.py
         run: npm --prefix portal run test:e2e -- --workers=1
+      - uses: actions/upload-artifact@v6
+        with:
+          name: contract-platform-local
+          path: dist/contract-platform-local.zip
+          if-no-files-found: error
       - name: Save reference cases, screenshots and timings
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v6
@@ -48,6 +59,31 @@ jobs:
             build/portal-matrix.json
             portal/test-results/
           retention-days: 14
+
+  release_windows:
+    name: Local distribution (Windows)
+    needs: portal
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - uses: actions/download-artifact@v7
+        with:
+          name: contract-platform-local
+      - name: Install and reopen the release outside the checkout
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $release = Join-Path $env:RUNNER_TEMP "release"
+          $smoke = (Resolve-Path tests/installed_wheel_smoke.py).Path
+          python -m zipfile -e contract-platform-local.zip $release
+          Set-Location $env:RUNNER_TEMP
+          python -I "$release/launch.py" --prepare-only
+          $env:PIP_NO_INDEX = "1"
+          $python = python -I "$release/launch.py" --prepare-only
+          & $python -I $smoke --portal
 
   python_tests:
     name: test (${{ matrix.os }}, ${{ matrix.python-version }})
