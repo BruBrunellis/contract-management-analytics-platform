@@ -45,14 +45,14 @@ jobs:
           PORTAL_PYTHON: ${{ github.workspace }}/.venv/bin/python
           PORTAL_LAUNCHER: ${{ runner.temp }}/release/launch.py
         run: npm --prefix portal run test:e2e -- --workers=1
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: contract-platform-local
           path: dist/contract-platform-local.zip
           if-no-files-found: error
       - name: Save reference cases, screenshots and timings
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: portal-validation
           path: |
