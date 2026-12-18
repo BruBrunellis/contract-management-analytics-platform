@@ -69,7 +69,7 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           name: contract-platform-local
       - name: Install and reopen the release outside the checkout
